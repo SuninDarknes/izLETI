@@ -1,5 +1,7 @@
+import { Pool, PoolClient } from 'pg';
 import pool from '../connect'
-import { NotFoundError } from '../errors';
+import { NotFoundError, RoleError } from '../errors';
+import { events } from './events.model';
 
 export type EditUser = {
     id : number,
@@ -72,6 +74,16 @@ class Users {
     // ======================================================================================================================
     // =====================================================USERS============================================================
     // ======================================================================================================================
+
+    async exists(id : number, client : Pool | PoolClient = pool) : Promise<boolean> {
+        let response = await client.query<{id: number}>(`
+            SELECT id
+            FROM users
+            WHERE id = $1;
+        `, [id]);
+
+        return response.rowCount != 0;
+    }
 
     /**
     * Creates a new active user and assigns the given roles, all in a single transaction.
@@ -308,8 +320,8 @@ class Users {
     * Checks whether a user has the given role.
     * @returns true if the user exists, is active and has the role, false otherwise.
     */
-    private async hasRole(id : number, role : Role) : Promise<boolean> {
-        let response = await pool.query(`
+    private async hasRole(id : number, role : Role, client : Pool | PoolClient = pool) : Promise<boolean> {
+        let response = await client.query(`
             SELECT 1 FROM
             users
             JOIN userRole ON userRole.userId = users.id
@@ -327,41 +339,90 @@ class Users {
     * Checks whether a user has the User role.
     * @returns true if the user exists, is active and has the role, false otherwise.
     */
-    async isUser(id : number) : Promise<boolean>{
-        return this.hasRole(id, Role.User);
+    async isUser(id : number, client : Pool | PoolClient = pool) : Promise<boolean>{
+        return this.hasRole(id, Role.User, client);
     }
 
     /**
     * Checks whether a user has the Admin role.
     * @returns true if the user exists, is active and has the role, false otherwise.
     */
-    async isAdmin(id : number) : Promise<boolean>{
-        return this.hasRole(id, Role.Admin);
+    async isAdmin(id : number, client : Pool | PoolClient = pool) : Promise<boolean>{
+        return this.hasRole(id, Role.Admin, client);
     }
 
     /**
     * Checks whether a user has the Owner role.
     * @returns true if the user exists, is active and has the role, false otherwise.
     */
-    async isOwner(id : number) : Promise<boolean>{
-        return this.hasRole(id, Role.Owner);
+    async isOwner(id : number, client : Pool | PoolClient = pool) : Promise<boolean>{
+        return this.hasRole(id, Role.Owner, client);
     }
 
     /**
     * Checks whether a user has the Organizer role.
     * @returns true if the user exists, is active and has the role, false otherwise.
     */
-    async isOrganizer(id : number) : Promise<boolean>{
-        return this.hasRole(id, Role.Organizer);
+    async isOrganizer(id : number, client : Pool | PoolClient = pool) : Promise<boolean>{
+        return this.hasRole(id, Role.Organizer, client);
     }
 
     /**
     * Checks whether a user has the Guide role.
     * @returns true if the user exists, is active and has the role, false otherwise.
     */
-    async isGuide(id : number) : Promise<boolean>{
-        return this.hasRole(id, Role.Guide);
+    async isGuide(id : number, client : Pool | PoolClient = pool) : Promise<boolean>{
+        return this.hasRole(id, Role.Guide, client);
     }
+
+    // ======================================================================================================================
+    // ================================================EVENT GUIDES==========================================================
+    // ======================================================================================================================
+
+    async eventGuideExists(eventGuideId : number, eventId : number, client : Pool | PoolClient = pool) : Promise<boolean> {
+        let response = await client.query<{id: number}>(`
+            SELECT id
+            FROM eventGuides
+            WHERE id = $1
+            AND eventId = $2;
+        `, [eventGuideId, eventId]);
+
+        return response.rowCount != 0;
+    }
+
+    async addEventGuide(eventId : number, guideId : number, client : Pool | PoolClient = pool) : Promise<void> {
+        if (!(await events.exists(eventId, client))){
+            throw new NotFoundError("Event", eventId);
+        }
+        if (!(await this.exists(guideId, client))) {
+            throw new NotFoundError("User", guideId);
+        }
+        if (!(await this.isGuide(guideId, client))) {
+            throw new RoleError(Role.Guide, guideId);
+        }
+
+        await client.query(`
+            INSERT INTO eventGuides (eventId, guideId)
+            VALUES ($1, $2)
+        `, [eventId, guideId]);
+    }
+
+    async getEventGuides(eventId : number) : Promise<User[]> {
+        if (!(await events.exists(eventId))) {
+            throw new NotFoundError("Event", eventId);
+        }
+
+        let response = await pool.query<UserRow>(`
+            SELECT u.*
+            FROM eventGuides eg
+            JOIN users u ON u.id = eg.guideId
+            WHERE eg.eventId = $1
+            AND active = true;
+        `, [eventId]);
+
+        return response.rows.map(rowToUser);
+    }
+
 }
 
 export const users = new Users();

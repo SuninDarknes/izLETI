@@ -3,7 +3,6 @@ import path from "node:path";
 import session from "express-session";
 import { checkDb } from "./connect.js";
 import { users } from "./model/users.model";
-import { requireLogin } from "./middleware/authorization";
 import authRouter from "./routes/auth.routes";
 import homeRouter from "./routes/home.routes";
 import activitiesRouter from "./routes/activities.routes.js";

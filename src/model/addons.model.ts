@@ -1,6 +1,8 @@
 import { Pool, PoolClient } from 'pg'
 import pool from '../connect'
 import { NotFoundError } from '../errors'
+import { events } from './events.model'
+import { Reservation, reservations } from './reservations.model'
 
 export type NewAddon = {
     name : string,
@@ -20,12 +22,72 @@ type AddonRow = {
     active : boolean
 }
 
+export type NewEventAddon = {
+    addonId : number,
+    description : string,
+    price : number,
+    capacity : number
+}
+
+export type EventAddon = NewEventAddon & {
+    id : number,
+    name : string
+}
+
+type EventAddonRow = {
+    id : number,
+    addonid : number,
+    name : string,
+    description : string,
+    price : string,
+    capacity : number
+}
+
+export type NewReservationAddon = {
+    eventAddonId : number
+    quantity : number,
+}
+
+export type ReservationAddon = {
+    id : number,
+    quantity : number,
+    eventAddonId : number,
+    reservationId : number
+}
+
+type ReservationAddonRow = {
+    id : number,
+    quantity : number,
+    eventaddonid : number,
+    reservationid : number
+}
+
 function rowToAddon(row : AddonRow) : Addon {
     return {
         id : row.id,
         name : row.name,
         defaultPrice : +row.defaultprice,
     }
+}
+
+function rowToEventAddon(row : EventAddonRow) : EventAddon {
+    return {
+        id : row.id,
+        addonId : row.addonid,
+        name : row.name,
+        description : row.description,
+        price : +row.price,
+        capacity : row.capacity
+    }
+}
+
+function rowToReservationAddon(row : ReservationAddonRow) : ReservationAddon {
+    return {
+        id : row.id,
+        quantity : row.quantity,
+        eventAddonId : row.eventaddonid,
+        reservationId : row.reservationid
+    };
 }
 
 
@@ -131,6 +193,139 @@ class Addons {
         }
     }
 
+    // ======================================================================================================================
+    // ================================================EVENT ADDONS==========================================================
+    // ======================================================================================================================
+
+    async eventAddonExists(eventAddonId : number, eventId : number, client : Pool | PoolClient = pool) : Promise<boolean> {
+        let response = await client.query<{id: number}>(`
+            SELECT id
+            FROM eventAddons
+            WHERE id = $1
+            AND eventId = $2;
+        `, [eventAddonId, eventId]);
+
+        return response.rowCount != 0;
+    }
+
+    async addEventAddon(eventId : number, addon : NewEventAddon, client : Pool | PoolClient = pool) : Promise<void>{
+        if (!(await events.exists(eventId, client))) {
+            throw new NotFoundError("Event", eventId);
+        }
+        if (!(await this.exists(addon.addonId, client))) {
+            throw new NotFoundError("Addon", addon.addonId);
+        }
+
+        await client.query(`
+            INSERT INTO eventAddons (description, price, capacity, eventId, addonId, active)
+            VALUES ($1, $2, $3, $4, $5, true)
+        `,
+        [
+            addon.description,
+            addon.price,
+            addon.capacity,
+            eventId,
+            addon.addonId
+        ]);
+    }
+
+    /**
+    * Gets all active addons available for a specific event, sorted alphabetically by addon name.
+    * @returns Array of active event addons, or an empty array if the event has no active addons.
+    * @throws {NotFoundError} If the event is not found.
+    */
+    async getEventAddons(eventId : number) : Promise<EventAddon[]> {
+        if (!(await this.exists(eventId))) {
+            throw new NotFoundError("Event", eventId);
+        }
+
+        let response = await pool.query<EventAddonRow>(`
+            SELECT
+                ea.id,
+                ea.addonId,
+                a.name,
+                ea.description,
+                ea.price,
+                ea.capacity
+            FROM eventAddons ea
+            JOIN addons a ON ea.addonId = a.id
+            WHERE ea.eventId = $1
+            AND ea.active = true
+            AND a.active = true
+            ORDER BY a.name;
+        `, [eventId]);
+
+        return response.rows.map(rowToEventAddon);
+    }
+
+    // ======================================================================================================================
+    // =============================================RESERVATION ADDONS=======================================================
+    // ======================================================================================================================
+
+    async reservationAddonExists(reservationAddonId : number, reservationId : number, client : Pool | PoolClient = pool) : Promise<boolean> {
+        let response = await client.query<{id: number}>(`
+            SELECT id
+            FROM reservationAddon
+            WHERE id = $1
+            AND reservationId = $2;
+        `, [reservationAddonId, reservationId]);
+
+        return response.rowCount != 0;
+    }
+
+    async addReservationAddon(reservationId : number, addon : NewReservationAddon, client : Pool | PoolClient = pool) : Promise<void>{
+        if (!(await reservations.exists(reservationId, client))) {
+            throw new NotFoundError("Reservation", reservationId);
+        }
+
+        let response = await client.query(`
+            INSERT INTO reservationAddon (quantity, reservationId, eventAddonId)
+            SELECT
+                $1,
+                $2,
+                ea.id
+            FROM Reservations r
+            JOIN EventAddons ea
+                ON ea.eventId = r.eventId
+            WHERE
+                r.id = $2
+                AND ea.id = $3
+                AND ea.active = TRUE;
+            `,
+        [
+            addon.quantity,
+            reservationId,
+            addon.eventAddonId
+        ]);
+
+        // SELECT returns zero rows if the event isnt connected to the requested event addon
+        if (response.rowCount === 0) {
+            throw new NotFoundError("EventAddon", addon.eventAddonId);
+        }
+    }
+
+    async getReservationAddons(reservationId : number) : Promise<ReservationAddon[]> {
+        if (!(await reservations.exists(reservationId))) {
+            throw new NotFoundError("Reservation", reservationId);
+        }
+
+        let response = await pool.query<ReservationAddonRow>(`
+            SELECT
+                ra.id,
+                ra.quantity
+                ea.id AS eventAddonId,
+                ra.reservationId
+            JOIN reservationAddon ra
+            JOIN eventAddons ea ON ra.eventAddonId = ea.id
+            JOIN addons a ON ea.addonId = a.id
+            WHERE ra.reservationId = $1
+            AND ea.active = true
+            AND a.active = true
+            ORDER BY a.name;
+        `, [reservationId]);
+
+        return response.rows.map(rowToReservationAddon);
+    }
 }
 
 export const addons = new Addons();

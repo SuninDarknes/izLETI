@@ -1,8 +1,9 @@
 import pool from '../connect'
-import { NotFoundError } from '../errors'
+import { NotFoundError, RoleError } from '../errors'
 import { Trip, trips } from './trips.model'
-import { addons } from './addons.model'
+import { addons, EventAddon, NewEventAddon } from './addons.model'
 import { Pool, PoolClient } from 'pg'
+import { Role, User, users } from './users.model'
 
 export enum EventState {
     Hidden = "hidden",
@@ -41,7 +42,8 @@ export type EditEvent = NewEvent & {
 
 export type Event = EditEvent & {
     trip : Trip,
-    availableAddons : EventAddon[]
+    availableAddons : EventAddon[],
+    availableGuides : User[]
 }
 
 type EventRow = {
@@ -50,28 +52,6 @@ type EventRow = {
     capacity : number,
     state : string,
     tripid : number
-}
-
-
-export type NewEventAddon = {
-    addonId : number,
-    description : string,
-    price : number,
-    capacity : number
-}
-
-export type EventAddon = NewEventAddon & {
-    id : number,
-    name : string
-}
-
-type EventAddonRow = {
-    id : number,
-    addonid : number,
-    name : string,
-    description : string,
-    price : string,
-    capacity : number
 }
 
 export type EventFilter = {
@@ -87,25 +67,15 @@ export type EventFilter = {
     //availableLanguage
 }
 
-function rowToEvent(row : EventRow, trip : Trip, availableAddons : EventAddon[]) : Event {
+function rowToEvent(row : EventRow, trip : Trip, availableAddons : EventAddon[], availableGuides : User[]) : Event {
     return {
         id : row.id,
         startDateTime : row.startdatetime,
         capacity : row.capacity,
         state : row.state as EventState,
         trip : trip,
-        availableAddons : availableAddons
-    }
-}
-
-function rowToEventAddon(row : EventAddonRow) : EventAddon {
-    return {
-        id : row.id,
-        addonId : row.addonid,
-        name : row.name,
-        description : row.description,
-        price : +row.price,
-        capacity : row.capacity
+        availableAddons : availableAddons,
+        availableGuides : availableGuides
     }
 }
 
@@ -125,13 +95,16 @@ class Events {
         return response.rowCount != 0;
     }
 
-    async createEvent(event : NewEvent, tripId : number, addons : NewEventAddon[]) {
+    async createEvent(event : NewEvent, tripId : number, availableAddons : NewEventAddon[], availableGuideIds : number[]) : Promise<number> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
 
             if (!(await trips.exists(tripId, client))) {
                 throw new NotFoundError("Trip", tripId);
+            }
+            if (event.startDateTime < new Date()) {
+                throw new Error("Start DateTime in the past.");
             }
 
             let response = await client.query<{id : number}>(`
@@ -148,8 +121,12 @@ class Events {
 
             let eventId = response.rows[0].id;
 
-            for (const addon of addons) {
-                await this.addEventAddon(eventId, addon, client);
+            for (const addon of availableAddons) {
+                await addons.addEventAddon(eventId, addon, client);
+            }
+
+            for (const guideId of availableGuideIds) {
+                await users.addEventGuide(eventId, guideId, client);
             }
 
             await client.query('COMMIT');
@@ -167,7 +144,7 @@ class Events {
 
     async getEvent(id : number) : Promise<Event> {
         let response = await pool.query<EventRow>(`
-            SELECT e.id, e.startDateTime, e.capacity, s.name AS state, e.tripId
+            SELECT e.id, e.startDateTime, e.capacity, LOWER(s.name) AS state, e.tripId
             FROM events e
             JOIN eventStates s ON s.id = e.stateId
             WHERE e.id = $1
@@ -180,12 +157,13 @@ class Events {
             throw new NotFoundError("Event", id);
         }
 
-        let [trip, availableAddons] = await Promise.all([
+        let [trip, availableAddons, availableGuides] = await Promise.all([
             trips.getTrip(response.rows[0].tripid),
-            this.getEventAddons(id)
+            addons.getEventAddons(id),
+            users.getEventGuides(id)
         ]);
 
-        return rowToEvent(response.rows[0], trip, availableAddons);
+        return rowToEvent(response.rows[0], trip, availableAddons, availableGuides);
     }
 
     async getTripEvents(tripId : number) : Promise<number[]> {
@@ -194,10 +172,10 @@ class Events {
         }
 
         let response = await pool.query<{id : number}>(`
-            SELECT e.id
-            FROM events e
-            JOIN eventStates s ON s.id = e.stateId
-            WHERE e.tripId = $1
+            SELECT id
+            FROM events
+            WHERE tripId = $1
+            ORDER BY startDateTime;
         `,
         [
             tripId
@@ -206,8 +184,12 @@ class Events {
         return response.rows.map(row => row.id);
     }
 
-    async getFilteredEvents(filter : EventFilter, page : number, pageSize : number,
-        sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending}) : Promise<number[]> {
+    async getFilteredEvents(
+        filter : EventFilter,
+        page : number,
+        pageSize : number,
+        sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending}
+    ) : Promise<number[]> {
 
             if (page <= 0 || pageSize <= 0 || 1000 < pageSize) {
                 throw new Error('Invalid paging parameters');
@@ -319,60 +301,6 @@ class Events {
         if (!response.rowCount) {
             throw new NotFoundError('Event', eventId);
         }
-    }
-
-    // ======================================================================================================================
-    // ================================================EVENT ADDONS==========================================================
-    // ======================================================================================================================
-
-    async addEventAddon(eventId : number, addon : NewEventAddon, client : Pool | PoolClient = pool) : Promise<void>{
-        if (!(await this.exists(eventId, client))) {
-            throw new NotFoundError("Event", eventId);
-        }
-        if (!(await addons.exists(addon.addonId, client))) {
-            throw new NotFoundError("Addon", addon.addonId);
-        }
-
-        await client.query(`
-            INSERT INTO eventAddons (description, price, capacity, eventId, addonId, active)
-            VALUES ($1, $2, $3, $4, $5, true)
-        `,
-        [
-            addon.description,
-            addon.price,
-            addon.capacity,
-            eventId,
-            addon.addonId
-        ]);
-    }
-
-    /**
-    * Gets all active addons available for a specific event, sorted alphabetically by addon name.
-    * @returns Array of active event addons, or an empty array if the event has no active addons.
-    * @throws {NotFoundError} If the event is not found.
-    */
-    async getEventAddons(eventId : number) : Promise<EventAddon[]> {
-        if (!(await this.exists(eventId))) {
-            throw new NotFoundError("Event", eventId);
-        }
-
-        let response = await pool.query<EventAddonRow>(`
-            SELECT
-                ea.id,
-                ea.addonId,
-                a.name,
-                ea.description,
-                ea.price,
-                ea.capacity
-            FROM eventAddons ea
-            JOIN addons a ON ea.addonId = a.id
-            WHERE ea.eventId = $1
-            AND ea.active = true
-            AND a.active = true
-            ORDER BY a.name;
-        `, [eventId]);
-
-        return response.rows.map(rowToEventAddon);
     }
 }
 
