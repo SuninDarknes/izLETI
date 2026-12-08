@@ -16,7 +16,7 @@ export enum EventState {
 export enum EventOrdering {
     byName = "t.name",
     byPrice = "t.basePrice",
-    byDate = "e.startDateTime",
+    byDate = "MIN(e.startDateTime)"
     // byRating = ""
 }
 
@@ -65,6 +65,10 @@ export type EventFilter = {
     //minFreeSpots,
     states? : EventState[]
     //availableLanguage
+}
+export type TripEvents = {
+    tripId : number,
+    eventIds : number[]
 }
 
 function rowToEvent(row : EventRow, trip : Trip, availableAddons : EventAddon[], availableGuides : User[]) : Event {
@@ -189,7 +193,7 @@ class Events {
         page : number,
         pageSize : number,
         sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending}
-    ) : Promise<number[]> {
+    ) : Promise<TripEvents[]> {
 
             if (page <= 0 || pageSize <= 0 || 1000 < pageSize) {
                 throw new Error('Invalid paging parameters');
@@ -205,6 +209,7 @@ class Events {
             let conditions : string[] = [];
 
             conditions.push("t.active = true");
+            conditions.push("LOWER(s.name) <> 'hidden'");
 
             if (filter.nameContains) {
                 params.push("%" + filter.nameContains + "%");
@@ -251,18 +256,21 @@ class Events {
             params.push(pageSize); // LIMIT
             params.push((page - 1) * pageSize); // OFFSET
 
-            let response = await pool.query<{id: number}>(`
-                SELECT e.id
+            let response = await pool.query<TripEvents>(`
+                SELECT
+                t.id AS "tripId",
+                array_agg(e.id ORDER BY e.startDateTime, e.id) AS "eventIds"
                 FROM events e
                 JOIN trips t ON t.id = e.tripId
                 JOIN eventStates s ON s.id = e.stateId
                 WHERE ${conditions.join(' AND ')}
-                ORDER BY ${sort.ordering} ${sort.direction}, e.id ASC
+                GROUP BY t.id, t.name, t.basePrice
+                ORDER BY ${sort.ordering} ${sort.direction}, t.id ASC
                 LIMIT $${paramIndex++}
                 OFFSET $${paramIndex++};
             `, params);
 
-            return response.rows.map(row => row.id)
+            return response.rows;
     }
 
     async editEvent(event : EditEvent) : Promise<void> {
