@@ -324,6 +324,42 @@ class Addons {
 
         return response.rows.map(rowToReservationAddon);
     }
+
+    async deleteReservationAddons(reservationId : number, client : Pool | PoolClient = pool) : Promise<void> {
+        if (!(await reservations.exists(reservationId, client))) {
+            throw new NotFoundError("Reservation", reservationId);
+        }
+
+        await client.query(`
+           DELETE FROM reservationAddon ra
+           WHERE ra.reservationId = $1
+        `, [reservationId]);
+    }
+
+    async getRemainingAddonCapacity(eventAddonId : number, client : Pool | PoolClient = pool) : Promise<number> {
+        let response = await client.query<{reserved : number, capacity : number}>(`
+            SELECT 
+                COALESCE(
+                    SUM(ra.quantity) FILTER (WHERE LOWER(s.name) IN ('pending', 'confirmed')),
+                    0
+                ) AS reserved,
+                ea.capacity AS capacity
+            FROM eventAddons ea
+            LEFT JOIN reservationAddon ra ON ra.eventAddonId = ea.id
+            LEFT JOIN reservations r ON r.id = ra.reservationId
+            LEFT JOIN reservationStates s ON s.id = r.stateId
+            WHERE ea.id = $1
+            GROUP BY ea.id;
+        `, [eventAddonId]);
+
+        if (response.rows.length === 0) {
+            throw new NotFoundError("EventAddon", eventAddonId);
+        }
+
+        let { capacity, reserved } = response.rows[0];
+
+        return capacity - reserved;
+    }
 }
 
 export const addons = new Addons();

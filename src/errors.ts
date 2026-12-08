@@ -7,9 +7,23 @@ export class NotFoundError extends Error {
     }
 }
 
+export class StateError extends Error {
+    constructor(entity : string, requiredState : string, state : string) {
+        super(`The ${entity} should have state ${requiredState} but instead has state ${state}`);
+        this.name = 'StateError';
+    }
+}
+
 export class RoleError extends Error {
     constructor(role : Role, id? : number) {
         super(id === undefined ? `User doesnt have required role: ${role}` : `User with id ${id} doesnt have required role: ${role}`)
-        this.name = 'RoleError'
+        this.name = 'RoleError';
+    }
+}
+
+export class CapacityError extends Error {
+    constructor(entity : string, remainingCapacity : number, requestedCapacity : number) {
+        super(`The ${entity} has remaining capacity ${remainingCapacity}, yet you requested ${requestedCapacity} spots.`);
+        this.name = 'CapacityError';
     }
 }

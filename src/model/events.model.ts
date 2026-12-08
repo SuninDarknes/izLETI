@@ -209,7 +209,7 @@ class Events {
             let conditions : string[] = [];
 
             conditions.push("t.active = true");
-            conditions.push("LOWER(s.name) <> 'hidden'");
+            conditions.push("LOWER(s.name) = 'scheduled'");
 
             if (filter.nameContains) {
                 params.push("%" + filter.nameContains + "%");
@@ -274,6 +274,10 @@ class Events {
     }
 
     async editEvent(event : EditEvent) : Promise<void> {
+        if (event.startDateTime < new Date()) {
+            throw new Error("Start DateTime in the past.");
+        }
+
         let response = await pool.query(`
             UPDATE events
             SET
@@ -294,7 +298,23 @@ class Events {
         }
     }
 
-    async setEventState(eventId : number, state : EventState) {
+    async getEventState(eventId : number, client : Pool | PoolClient = pool) : Promise<EventState> {
+        let response = await client.query<{state : string}>(
+            `SELECT LOWER(s.name) state
+            FROM events e
+            JOIN eventStates ON e.stateId = s.id
+            WHERE e.id = $1`,
+            [eventId]
+        );
+
+        if (response.rowCount === 0) {
+            throw new NotFoundError("Event", eventId);
+        }
+
+        return response.rows[0].state as EventState;
+    }
+
+    async setEventState(eventId : number, state : EventState) : Promise<void> {
         let response = await pool.query(`
             UPDATE events
             SET
@@ -309,6 +329,30 @@ class Events {
         if (!response.rowCount) {
             throw new NotFoundError('Event', eventId);
         }
+    }
+
+    async getRemainingEventCapacity(eventId : number, client : Pool | PoolClient = pool) : Promise<number> {
+        let response = await client.query<{reserved : number, capacity : number}>(`
+            SELECT 
+                COALESCE(
+                    SUM(r.numPeople) FILTER (WHERE LOWER(s.name) IN ('pending', 'confirmed')),
+                    0
+                ) AS reserved,
+                e.capacity AS capacity
+            FROM events e
+            LEFT JOIN reservations r ON r.eventId = e.id
+            LEFT JOIN reservationStates s ON s.id = r.stateId
+            WHERE e.id = $1
+            GROUP BY e.id;
+        `, [eventId]);
+
+        if (response.rows.length === 0) {
+            throw new NotFoundError("Event", eventId);
+        }
+
+        let { capacity, reserved } = response.rows[0];
+
+        return capacity - reserved;
     }
 }
 
