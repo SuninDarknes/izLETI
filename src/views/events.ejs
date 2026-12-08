@@ -185,11 +185,6 @@
                     <% if (event.trip.description) { %>
                       <p class="mb-2"><%= event.trip.description %></p>
                     <% } %>
-                    <p class="text-body-secondary mb-2">
-                      Mjesto susreta:
-                      <%= event.trip.meetingPointLatitude.toFixed(4) %>,
-                      <%= event.trip.meetingPointLongitude.toFixed(4) %>
-                    </p>
 
                     <% if (event.trip.tags.length > 0) { %>
                       <div class="d-flex flex-wrap gap-2 mb-3">
@@ -199,21 +194,24 @@
                       </div>
                     <% } %>
 
-                    <div class="d-flex flex-wrap align-items-center gap-2 text-body-secondary">
-                      <span>
-                        <i class="bi bi-calendar-event me-1" aria-hidden="true"></i>
-                        <%= new Date(event.startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>Kapacitet: <%= event.capacity %></span>
-                    </div>
+                    <% const dateLabels = [...new Set(event.eventDates.map(eventDate => new Date(eventDate).toLocaleDateString("hr-HR")))]; %>
+                    <% if (dateLabels.length > 0) { %>
+                      <div class="d-flex flex-wrap gap-2">
+                        <% dateLabels.slice(0, 5).forEach(dateLabel => { %>
+                          <span class="badge text-bg-light border fw-normal"><%= dateLabel %></span>
+                        <% }); %>
+                        <% if (dateLabels.length > 5) { %>
+                          <span class="badge text-bg-light border fw-normal" aria-label="Još termina">...</span>
+                        <% } %>
+                      </div>
+                    <% } %>
                   </div>
 
                   <div class="d-flex flex-md-column justify-content-between align-items-center align-items-md-end">
                     <span class="fs-5">
                       <%= new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(event.trip.basePrice) %> €
                     </span>
-                    <a href="/events/<%= event.id %>" class="btn btn-dark px-4">
+                    <a href="/trips/<%= event.trip.id %>" class="btn btn-dark px-4">
                       Pregledaj <i class="bi bi-chevron-right" aria-hidden="true"></i>
                     </a>
                   </div>

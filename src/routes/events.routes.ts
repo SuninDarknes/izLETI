@@ -88,7 +88,7 @@ const date = (v: unknown) =>
 
 router.get("/", async (req: Request, res: Response) => {
     const q = req.query;
-    const ids = await events.getFilteredEvents(
+    const tripEvents = await events.getFilteredEvents(
         {
             nameContains: typeof q.q === "string" && q.q !== "" ? q.q : undefined,
             dateFrom: date(q.from),
@@ -102,7 +102,12 @@ router.get("/", async (req: Request, res: Response) => {
         { ordering: EventOrdering.byDate, direction: SortDirection.Ascending }
     );
 
-    const list = await Promise.all(ids.map(id => events.getEvent(id)));
+    const list = await Promise.all(
+        tripEvents.map(async ({ eventIds, eventDates }) => ({
+            ...await events.getEvent(eventIds[0]),
+            eventDates,
+        }))
+    );
     const isOrganizer = req.session.user?.id
         ? await users.isOrganizer(Number(req.session.user.id))
         : false;
