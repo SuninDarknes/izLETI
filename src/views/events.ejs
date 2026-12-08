@@ -143,10 +143,16 @@
       <section class="col-lg-9">
 
         <div class="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-3 mb-4">
-          <form class="mx-auto mb-0 flex-grow-1" style="max-width: 40rem;" role="search">
+          <form action="/events" method="get" class="mx-auto mb-0 flex-grow-1" style="max-width: 40rem;" role="search">
             <label for="trazi" class="form-label d-block text-center">Pretraži izlete</label>
             <div class="input-group">
-              <input type="search" id="trazi" class="form-control">
+              <input
+                type="search"
+                id="trazi"
+                name="q"
+                class="form-control"
+                value="<%= typeof query.q === 'string' ? query.q : '' %>"
+              >
               <button class="btn btn-outline-secondary" type="submit" aria-label="Traži">
                 <i class="bi bi-search"></i>
               </button>
@@ -160,67 +166,62 @@
           <% } %>
         </div>
 
-        <!-- EVENT CARD (copy this block for each trip) -->
-        <article class="card mb-3">
-          <div class="row g-0">
+        <% if (events.length === 0) { %>
+          <div class="alert alert-light border" role="status">
+            Nema događaja koji odgovaraju pretrazi.
+          </div>
+        <% } %>
+        <% events.forEach(event => { %>
+          <article class="card mb-3">
+            <div class="row g-0">
+              <div class="col-md-3 event-img d-flex align-items-center justify-content-center">
+                <i class="bi bi-image" aria-hidden="true"></i>
+              </div>
 
-            <!-- image -->
-            <div class="col-md-3 event-img d-flex align-items-center justify-content-center">
-              <i class="bi bi-image"></i>
-              <!-- real image: <img src="images/izlet1.jpg" alt="Izlet v Prisavlje" class="w-100 h-100"> -->
-            </div>
+              <div class="col-md-9">
+                <div class="card-body h-100 d-flex flex-column flex-md-row justify-content-between gap-3">
+                  <div>
+                    <h3 class="h5 card-title mb-1"><%= event.trip.name %></h3>
+                    <% if (event.trip.description) { %>
+                      <p class="mb-2"><%= event.trip.description %></p>
+                    <% } %>
+                    <p class="text-body-secondary mb-2">
+                      Mjesto susreta:
+                      <%= event.trip.meetingPointLatitude.toFixed(4) %>,
+                      <%= event.trip.meetingPointLongitude.toFixed(4) %>
+                    </p>
 
-            <!-- details -->
-            <div class="col-md-9">
-              <div class="card-body h-100 d-flex flex-column flex-md-row justify-content-between gap-3">
+                    <% if (event.trip.tags.length > 0) { %>
+                      <div class="d-flex flex-wrap gap-2 mb-3">
+                        <% event.trip.tags.forEach(tag => { %>
+                          <span class="badge text-bg-light border fw-normal"><%= tag.name %></span>
+                        <% }); %>
+                      </div>
+                    <% } %>
 
-                <!-- left: title, place, tags, dates -->
-                <div>
-                  <h3 class="h5 card-title mb-0">
-                    Izlet v Prisavlje
-                    <span class="ms-2 fs-6" aria-label="Ocjena 3,5 od 5">
-                      <i class="bi bi-star-fill"></i><i class="bi bi-star-fill"></i><i class="bi bi-star-fill"></i><i class="bi bi-star-half"></i><i class="bi bi-star"></i>
+                    <div class="d-flex flex-wrap align-items-center gap-2 text-body-secondary">
+                      <span>
+                        <i class="bi bi-calendar-event me-1" aria-hidden="true"></i>
+                        <%= new Date(event.startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>Kapacitet: <%= event.capacity %></span>
+                    </div>
+                  </div>
+
+                  <div class="d-flex flex-md-column justify-content-between align-items-center align-items-md-end">
+                    <span class="fs-5">
+                      <%= new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(event.trip.basePrice) %> €
                     </span>
-                  </h3>
-                  <p class="text-body-secondary mb-2">Zagreb</p>
-
-                  <div class="d-flex flex-wrap gap-2 mb-3">
-                    <button type="button" class="btn btn-outline-dark btn-sm">tag 1</button>
-                    <button type="button" class="btn btn-outline-dark btn-sm">tag 2</button>
-                    <button type="button" class="btn btn-outline-dark btn-sm">tag 3</button>
-                  </div>
-
-                  <div class="d-flex flex-wrap align-items-center gap-2">
-                    <span>Datumi:</span>
-                    <span class="badge text-bg-light border fw-normal">12.3.</span>
-                    <span class="badge text-bg-light border fw-normal">19.3.</span>
+                    <a href="/events/<%= event.id %>" class="btn btn-dark px-4">
+                      Pregledaj <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
                   </div>
                 </div>
-
-                <!-- right: price at top, button at bottom -->
-                <div class="d-flex flex-md-column justify-content-between align-items-center align-items-md-end">
-                  <span class="fs-5">100€</span>
-                  <a href="/events/1" class="btn btn-dark px-4">Pregledaj <i class="bi bi-chevron-right"></i></a>
-                </div>
-
               </div>
             </div>
-          </div>
-        </article>
-
-        <!-- second card (empty in the wireframe: fill in the same way) -->
-        <article class="card mb-3">
-          <div class="row g-0">
-            <div class="col-md-3 event-img d-flex align-items-center justify-content-center">
-              <i class="bi bi-image"></i>
-            </div>
-            <div class="col-md-9">
-              <div class="card-body">
-                <h3 class="h5 card-title">Naziv izleta</h3>
-              </div>
-            </div>
-          </div>
-        </article>
+          </article>
+        <% }); %>
 
       </section>
     </div>

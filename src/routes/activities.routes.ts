@@ -199,4 +199,24 @@ router.post("/:id/edit", requireOrganizer, async (req: Request, res: Response) =
     }
 });
 
+router.post("/:id/delete", requireOrganizer, async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    try {
+        await activities.deleteActivity(id);
+        res.redirect("/activities");
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+        console.error("Could not deactivate activity:", error);
+        res.status(500).send("Could not deactivate activity.");
+    }
+});
+
 export default router;

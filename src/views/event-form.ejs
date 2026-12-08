@@ -50,19 +50,42 @@
             <div class="card-body p-4 p-md-5">
               <form action="/events/add" method="post">
                 <div class="mb-3">
-                  <label for="tripId" class="form-label fw-semibold">ID izleta</label>
-                  <input
-                    type="number"
-                    class="form-control"
-                    id="tripId"
-                    name="tripId"
-                    min="1"
-                    step="1"
-                    value="<%= values.tripId %>"
-                    placeholder="Unesite ID postojećeg izleta"
-                    required
-                  />
-                  <div class="form-text">Događaj će biti kreiran za postojeći izlet s ovim ID-om.</div>
+                  <% const selectedTrip = trips.find(trip => String(trip.id) === values.tripId); %>
+                  <label for="tripSearch" class="form-label fw-semibold">Izlet</label>
+                  <div class="position-relative">
+                    <input
+                      type="search"
+                      class="form-control"
+                      id="tripSearch"
+                      placeholder="Počnite upisivati naziv izleta"
+                      value="<%= selectedTrip ? selectedTrip.name : '' %>"
+                      autocomplete="off"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="tripSuggestions"
+                    />
+                    <input type="hidden" id="tripId" name="tripId" value="<%= values.tripId %>" />
+                    <div class="dropdown-menu w-100" id="tripSuggestions" role="listbox">
+                      <% trips.forEach(trip => { %>
+                        <button
+                          type="button"
+                          class="dropdown-item"
+                          role="option"
+                          data-search-option
+                          data-search-label="<%= trip.name %>"
+                          data-trip-id="<%= trip.id %>"
+                          data-trip-name="<%= trip.name %>"
+                        ><%= trip.name %></button>
+                      <% }); %>
+                      <div class="dropdown-item text-body-secondary" data-search-empty hidden>
+                        Nema rezultata pretrage.
+                      </div>
+                    </div>
+                  </div>
+                  <% if (trips.length === 0) { %>
+                    <div class="form-text text-danger">Nema aktivnih izleta za odabir.</div>
+                  <% } %>
                 </div>
 
                 <div class="mb-3">
@@ -92,6 +115,169 @@
                   />
                 </div>
 
+                <fieldset class="border rounded p-3 mb-4">
+                  <legend class="float-none w-auto px-2 fs-6 mb-0">Vodiči</legend>
+                  <p class="form-text mt-1">Odaberite barem jednog korisnika s ulogom vodiča.</p>
+                  <% if (guides.length > 0) { %>
+                    <label for="guideSearch" class="form-label">Pretraži vodiče</label>
+                    <div class="position-relative">
+                      <input
+                        type="search"
+                        class="form-control"
+                        id="guideSearch"
+                        placeholder="Upišite ime ili korisničko ime"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded="false"
+                        aria-controls="guideSuggestions"
+                      />
+                      <div class="dropdown-menu w-100" id="guideSuggestions" role="listbox">
+                        <% guides.forEach(guide => { const guideName = [guide.firstName, guide.lastName].filter(Boolean).join(" ") || guide.username; const guideLabel = `${guideName} (@${guide.username})`; %>
+                          <button
+                            type="button"
+                            class="dropdown-item"
+                            role="option"
+                            data-search-option
+                            data-search-label="<%= guideLabel %>"
+                            data-guide-id="<%= guide.id %>"
+                            data-guide-label="<%= guideLabel %>"
+                          ><%= guideLabel %></button>
+                        <% }); %>
+                        <div class="dropdown-item text-body-secondary" data-search-empty hidden>
+                          Nema rezultata pretrage.
+                        </div>
+                      </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mt-3" id="selectedGuides">
+                      <% const selectedGuides = guides.filter(guide => values.guideIds.includes(String(guide.id))); %>
+                      <% selectedGuides.forEach(guide => { const guideName = [guide.firstName, guide.lastName].filter(Boolean).join(" ") || guide.username; const guideLabel = `${guideName} (@${guide.username})`; %>
+                        <span class="badge text-bg-light border text-dark d-inline-flex align-items-center gap-2 fs-6" data-selected-guide="<%= guide.id %>">
+                          <%= guideLabel %>
+                          <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Ukloni vodiča <%= guideLabel %>"
+                            data-remove-guide="<%= guide.id %>"
+                          ></button>
+                          <input type="hidden" name="guideIds" value="<%= guide.id %>" />
+                        </span>
+                      <% }); %>
+                      <span class="text-body-secondary small <%= selectedGuides.length ? 'd-none' : '' %>" id="guideSelectionEmpty">
+                        Nije odabran nijedan vodič.
+                      </span>
+                    </div>
+                  <% } else { %>
+                    <p class="text-body-secondary mb-0">Trenutno nema aktivnih vodiča.</p>
+                  <% } %>
+                </fieldset>
+
+                <fieldset class="border rounded p-3 mb-4">
+                  <legend class="float-none w-auto px-2 fs-6 mb-0">Dodaci za događaj</legend>
+                  <p class="form-text mt-1">Odaberite nijedan, jedan ili više dodataka.</p>
+                  <% if (addons.length > 0) { %>
+                    <label for="addonSearch" class="form-label">Pretraži dodatke</label>
+                    <div class="position-relative">
+                      <input
+                        type="search"
+                        class="form-control"
+                        id="addonSearch"
+                        placeholder="Upišite naziv dodatka"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded="false"
+                        aria-controls="addonSuggestions"
+                      />
+                      <div class="dropdown-menu w-100" id="addonSuggestions" role="listbox">
+                        <% addons.forEach(addon => { %>
+                          <button
+                            type="button"
+                            class="dropdown-item"
+                            role="option"
+                            data-search-option
+                            data-search-label="<%= addon.name %>"
+                            data-addon-id="<%= addon.id %>"
+                          ><%= addon.name %> - <%= addon.defaultPrice.toFixed(2) %> €</button>
+                        <% }); %>
+                        <div class="dropdown-item text-body-secondary" data-search-empty hidden>
+                          Nema rezultata pretrage.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="d-flex flex-column gap-3 mt-3" id="selectedAddons">
+                      <% const selectedAddonIds = new Set(values.addonIds); %>
+                      <% addons.forEach(addon => { const addonValue = values.addonValues[addon.id]; const selected = selectedAddonIds.has(String(addon.id)); %>
+                        <div
+                          class="border rounded p-3 <%= selected ? '' : 'd-none' %>"
+                          data-addon-card="<%= addon.id %>"
+                        >
+                          <% if (selected) { %>
+                            <input type="hidden" name="addonIds" value="<%= addon.id %>" />
+                          <% } %>
+                          <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                            <div>
+                              <h3 class="h6 mb-1"><%= addon.name %></h3>
+                              <div class="form-text">Osnovna cijena: <%= addon.defaultPrice.toFixed(2) %> €</div>
+                            </div>
+                            <button
+                              type="button"
+                              class="btn btn-sm btn-outline-secondary"
+                              data-remove-addon="<%= addon.id %>"
+                            >Ukloni</button>
+                          </div>
+
+                          <div class="row g-3">
+                            <div class="col-12">
+                              <label for="addonDescription-<%= addon.id %>" class="form-label">
+                                Opis za ovaj događaj
+                              </label>
+                              <input
+                                type="text"
+                                class="form-control"
+                                id="addonDescription-<%= addon.id %>"
+                                name="addonDescription_<%= addon.id %>"
+                                maxlength="1000"
+                                value="<%= addonValue.description %>"
+                              />
+                            </div>
+                            <div class="col-12 col-sm-6">
+                              <label for="addonPrice-<%= addon.id %>" class="form-label">Cijena (€)</label>
+                              <input
+                                type="number"
+                                class="form-control"
+                                id="addonPrice-<%= addon.id %>"
+                                name="addonPrice_<%= addon.id %>"
+                                min="0"
+                                step="0.01"
+                                value="<%= addonValue.price %>"
+                              />
+                            </div>
+                            <div class="col-12 col-sm-6">
+                              <label for="addonCapacity-<%= addon.id %>" class="form-label">Kapacitet</label>
+                              <input
+                                type="number"
+                                class="form-control"
+                                id="addonCapacity-<%= addon.id %>"
+                                name="addonCapacity_<%= addon.id %>"
+                                min="1"
+                                step="1"
+                                value="<%= addonValue.capacity %>"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      <% }); %>
+                      <span class="text-body-secondary small <%= selectedAddonIds.size ? 'd-none' : '' %>" id="addonSelectionEmpty">
+                        Nije odabran nijedan dodatak.
+                      </span>
+                    </div>
+                  <% } else { %>
+                    <p class="text-body-secondary mb-0">Nema aktivnih dodataka za odabir.</p>
+                  <% } %>
+                </fieldset>
+
                 <div class="d-flex align-items-center gap-2 text-body-secondary small mb-4">
                   <i class="bi bi-info-circle" aria-hidden="true"></i>
                   Novi događaji dobivaju status „Scheduled”.
@@ -112,5 +298,169 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+      const tripSearch = document.getElementById("tripSearch");
+      const tripId = document.getElementById("tripId");
+      const guideSearch = document.getElementById("guideSearch");
+      const addonSearch = document.getElementById("addonSearch");
+
+      function setupSearchDropdown(input, menu, isSelected, onSelect) {
+        if (!input || !menu) return;
+
+        const options = Array.from(menu.querySelectorAll("[data-search-option]"));
+        const emptyMessage = menu.querySelector("[data-search-empty]");
+
+        function update() {
+          const query = input.value.trim().toLocaleLowerCase();
+          let visibleCount = 0;
+          options.forEach(option => {
+            const matches = option.dataset.searchLabel.toLocaleLowerCase().includes(query) &&
+              !isSelected(option);
+            option.hidden = !matches;
+            if (matches) visibleCount += 1;
+          });
+          emptyMessage.hidden = visibleCount > 0;
+          menu.classList.toggle("show", document.activeElement === input);
+          input.setAttribute("aria-expanded", String(document.activeElement === input));
+        }
+
+        input.addEventListener("focus", update);
+        input.addEventListener("input", update);
+        input.addEventListener("keydown", event => {
+          if (event.key === "Escape") {
+            menu.classList.remove("show");
+            input.setAttribute("aria-expanded", "false");
+          }
+        });
+        options.forEach(option => {
+          option.addEventListener("click", () => {
+            const keepInput = onSelect(option) === true;
+            if (keepInput) {
+              menu.classList.remove("show");
+              input.setAttribute("aria-expanded", "false");
+            } else {
+              input.value = "";
+              update();
+            }
+          });
+        });
+        document.addEventListener("click", event => {
+          if (!menu.parentElement.contains(event.target)) {
+            menu.classList.remove("show");
+            input.setAttribute("aria-expanded", "false");
+          }
+        });
+      }
+
+      tripSearch.addEventListener("input", () => {
+        tripId.value = "";
+        tripSearch.setCustomValidity("");
+      });
+      setupSearchDropdown(
+        tripSearch,
+        document.getElementById("tripSuggestions"),
+        () => false,
+        option => {
+          tripId.value = option.dataset.tripId;
+          tripSearch.value = option.dataset.tripName;
+          tripSearch.setCustomValidity("");
+          return true;
+        }
+      );
+
+      const selectedGuides = document.getElementById("selectedGuides");
+      function guideIsSelected(id) {
+        return Boolean(selectedGuides?.querySelector(`[data-selected-guide="${id}"]`));
+      }
+      function updateGuideSelectionEmpty() {
+        const empty = document.getElementById("guideSelectionEmpty");
+        if (empty && selectedGuides) {
+          empty.classList.toggle("d-none", selectedGuides.querySelector("[data-selected-guide]") !== null);
+        }
+      }
+      setupSearchDropdown(
+        guideSearch,
+        document.getElementById("guideSuggestions"),
+        option => guideIsSelected(option.dataset.guideId),
+        option => {
+          const id = option.dataset.guideId;
+          if (guideIsSelected(id)) return;
+          const selected = document.createElement("span");
+          selected.className = "badge text-bg-light border text-dark d-inline-flex align-items-center gap-2 fs-6";
+          selected.dataset.selectedGuide = id;
+          const label = document.createElement("span");
+          label.textContent = option.dataset.guideLabel;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn-close";
+          remove.setAttribute("aria-label", `Ukloni vodiča ${option.dataset.guideLabel}`);
+          remove.dataset.removeGuide = id;
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = "guideIds";
+          input.value = id;
+          selected.append(label, remove, input);
+          selectedGuides.append(selected);
+          updateGuideSelectionEmpty();
+        }
+      );
+      selectedGuides?.addEventListener("click", event => {
+        const remove = event.target.closest("[data-remove-guide]");
+        if (!remove) return;
+        selectedGuides.querySelector(`[data-selected-guide="${remove.dataset.removeGuide}"]`)?.remove();
+        updateGuideSelectionEmpty();
+        guideSearch.dispatchEvent(new Event("input"));
+      });
+      updateGuideSelectionEmpty();
+
+      const selectedAddons = document.getElementById("selectedAddons");
+      function addonCard(id) {
+        return selectedAddons.querySelector(`[data-addon-card="${id}"]`);
+      }
+      function addonIsSelected(id) {
+        const card = addonCard(id);
+        return card && card.querySelector('input[name="addonIds"]') !== null;
+      }
+      function updateAddonSelectionEmpty() {
+        const empty = document.getElementById("addonSelectionEmpty");
+        if (empty && selectedAddons) empty.classList.toggle("d-none", Array.from(selectedAddons.querySelectorAll("[data-addon-card]"))
+          .some(card => addonIsSelected(card.dataset.addonCard)));
+      }
+      setupSearchDropdown(
+        addonSearch,
+        document.getElementById("addonSuggestions"),
+        option => addonIsSelected(option.dataset.addonId),
+        option => {
+          const id = option.dataset.addonId;
+          const card = addonCard(id);
+          if (!card || addonIsSelected(id)) return;
+          card.classList.remove("d-none");
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = "addonIds";
+          input.value = id;
+          card.prepend(input);
+          updateAddonSelectionEmpty();
+        }
+      );
+      selectedAddons?.addEventListener("click", event => {
+        const remove = event.target.closest("[data-remove-addon]");
+        if (!remove) return;
+        const card = addonCard(remove.dataset.removeAddon);
+        card.classList.add("d-none");
+        card.querySelector('input[name="addonIds"]')?.remove();
+        updateAddonSelectionEmpty();
+        addonSearch.dispatchEvent(new Event("input"));
+      });
+      updateAddonSelectionEmpty();
+
+      document.querySelector('form[action="/events/add"]').addEventListener("submit", event => {
+        if (!tripId.value) {
+          event.preventDefault();
+          tripSearch.setCustomValidity("Odaberite izlet iz padajućeg popisa.");
+          tripSearch.reportValidity();
+        }
+      });
+    </script>
   </body>
 </html>

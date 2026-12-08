@@ -151,6 +151,19 @@
                     href="<%= isEditing ? `/activities/${activity.id}` : '/activities' %>"
                     class="btn btn-outline-secondary"
                   >Odustani</a>
+                  <% if (isEditing) { %>
+                    <button
+                      type="submit"
+                      class="btn btn-outline-danger"
+                      formaction="/activities/<%= activity.id %>/delete"
+                      formmethod="post"
+                      formnovalidate
+                      onclick="return confirm('Želite li deaktivirati ovu aktivnost?')"
+                    >
+                      <i class="bi bi-trash me-1" aria-hidden="true"></i>
+                      Izbriši
+                    </button>
+                  <% } %>
                   <button type="submit" class="btn btn-dark">
                     <i class="bi bi-check-lg me-1" aria-hidden="true"></i>
                     <%= isEditing ? "Spremi promjene" : "Dodaj aktivnost" %>

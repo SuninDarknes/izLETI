@@ -16,6 +16,11 @@ export type EditTrip = {
 
 export type NewTrip = Omit<EditTrip, "id">
 
+export type TripOption = {
+    id : number,
+    name : string
+}
+
 export type Trip = EditTrip & {
     createdAt : Date,
     activities : Activity[],
@@ -79,6 +84,17 @@ class Trips {
         `, [id]);
 
         return response.rowCount != 0;
+    }
+
+    async getActiveTripOptions() : Promise<TripOption[]> {
+        let response = await pool.query<TripOption>(`
+            SELECT id, name
+            FROM trips
+            WHERE active = true
+            ORDER BY name, id;
+        `);
+
+        return response.rows;
     }
 
     /**

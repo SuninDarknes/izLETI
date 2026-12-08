@@ -151,6 +151,17 @@ class Addons {
         return rowToAddon(response.rows[0]);
     }
 
+    async getActiveAddons() : Promise<Addon[]> {
+        let response = await pool.query<AddonRow>(`
+            SELECT *
+            FROM addons
+            WHERE active = true
+            ORDER BY name, id;
+        `);
+
+        return response.rows.map(rowToAddon);
+    }
+
     /**
     * Updates an existing addon by id.
     * @throws {NotFoundError} If no active addon with the specified id exists.
@@ -235,7 +246,7 @@ class Addons {
     * @throws {NotFoundError} If the event is not found.
     */
     async getEventAddons(eventId : number) : Promise<EventAddon[]> {
-        if (!(await this.exists(eventId))) {
+        if (!(await events.exists(eventId))) {
             throw new NotFoundError("Event", eventId);
         }
 

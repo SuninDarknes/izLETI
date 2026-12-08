@@ -1,10 +1,85 @@
 import { Request, Response, Router } from "express";
-import { NotFoundError } from "../errors";
+import { NotFoundError, RoleError } from "../errors";
 import { events, EventState, EventOrdering, SortDirection } from "../model/events.model";
 import { requireOrganizer } from "../middleware/authorization";
-import { users } from "../model/users.model";
+import { User, users } from "../model/users.model";
+import { addons, Addon, NewEventAddon } from "../model/addons.model";
+import { trips, TripOption } from "../model/trips.model";
 
 const router: Router = Router();
+
+type EventFormValues = {
+    tripId: string;
+    startDateTime: string;
+    capacity: string;
+    guideIds: string[];
+    addonIds: string[];
+    addonValues: Record<string, { description: string; price: string; capacity: string }>;
+};
+
+type EventFormOptions = {
+    trips: TripOption[];
+    guides: User[];
+    addons: Addon[];
+};
+
+function formString(value: unknown, fallback = ""): string {
+    if (typeof value === "string") {
+        return value;
+    }
+    return typeof value === "number" ? String(value) : fallback;
+}
+
+function formStringArray(value: unknown): string[] {
+    const values = Array.isArray(value) ? value : [value];
+    return values.filter((item): item is string => typeof item === "string");
+}
+
+function eventFormValues(body: any, addonOptions: Addon[]): EventFormValues {
+    const capacity = formString(body.capacity);
+    const addonValues: EventFormValues["addonValues"] = {};
+
+    for (const addon of addonOptions) {
+        addonValues[addon.id] = {
+            description: formString(body[`addonDescription_${addon.id}`]),
+            price: formString(body[`addonPrice_${addon.id}`], String(addon.defaultPrice)),
+            capacity: formString(body[`addonCapacity_${addon.id}`], capacity || "1"),
+        };
+    }
+
+    return {
+        tripId: formString(body.tripId),
+        startDateTime: formString(body.startDateTime),
+        capacity,
+        guideIds: formStringArray(body.guideIds),
+        addonIds: formStringArray(body.addonIds),
+        addonValues,
+    };
+}
+
+async function getEventFormOptions(): Promise<EventFormOptions> {
+    const [tripOptions, guideOptions, addonOptions] = await Promise.all([
+        trips.getActiveTripOptions(),
+        users.getGuides(),
+        addons.getActiveAddons(),
+    ]);
+
+    return { trips: tripOptions, guides: guideOptions, addons: addonOptions };
+}
+
+function renderEventForm(
+    res: Response,
+    options: EventFormOptions,
+    values: EventFormValues,
+    error: string | null,
+    status = 200
+) {
+    return res.status(status).render("event-form", {
+        ...options,
+        error,
+        values,
+    });
+}
 
 const num = (v: unknown) =>
     typeof v === "string" && v !== "" && !isNaN(Number(v)) ? Number(v) : undefined;
@@ -34,36 +109,76 @@ router.get("/", async (req: Request, res: Response) => {
     res.render("events", { events: list, query: q, isOrganizer });
 });
 
-router.get("/add", requireOrganizer, (req: Request, res: Response) => {
-    res.render("event-form", {
-        error: null,
-        values: { tripId: "", startDateTime: "", capacity: "" },
-    });
+router.get("/add", requireOrganizer, async (req: Request, res: Response) => {
+    const options = await getEventFormOptions();
+    const values = eventFormValues({}, options.addons);
+    renderEventForm(res, options, values, null);
 });
 
 router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
-    const tripId = typeof req.body.tripId === "string" ? Number(req.body.tripId) : NaN;
-    const startDateTimeValue = typeof req.body.startDateTime === "string"
-        ? req.body.startDateTime
-        : "";
-    const capacity = typeof req.body.capacity === "string" ? Number(req.body.capacity) : NaN;
-    const startDateTime = new Date(startDateTimeValue);
-    const values = {
-        tripId: typeof req.body.tripId === "string" ? req.body.tripId : "",
-        startDateTime: startDateTimeValue,
-        capacity: typeof req.body.capacity === "string" ? req.body.capacity : "",
-    };
+    const options = await getEventFormOptions();
+    const values = eventFormValues(req.body, options.addons);
+    const tripId = Number(values.tripId);
+    const startDateTime = new Date(values.startDateTime);
+    const capacity = Number(values.capacity);
+    const guideIds = values.guideIds.map(Number);
+    const addonIds = values.addonIds.map(Number);
 
     if (
-        !Number.isSafeInteger(tripId) || tripId <= 0 ||
-        !Number.isFinite(startDateTime.getTime()) ||
+        !options.trips.some(trip => trip.id === tripId) ||
+        !Number.isFinite(startDateTime.getTime()) || startDateTime <= new Date() ||
         !Number.isSafeInteger(capacity) || capacity <= 0
     ) {
-        res.status(400).render("event-form", {
-            error: "Unesite valjan ID izleta, datum i vrijeme te pozitivan kapacitet.",
+        renderEventForm(
+            res,
+            options,
             values,
-        });
+            "Odaberite izlet, unesite budući datum i vrijeme te pozitivan kapacitet.",
+            400
+        );
         return;
+    }
+
+    if (
+        guideIds.length === 0 ||
+        new Set(guideIds).size !== guideIds.length ||
+        guideIds.some(id => !Number.isSafeInteger(id) || !options.guides.some(guide => guide.id === id))
+    ) {
+        renderEventForm(res, options, values, "Odaberite barem jednog valjanog vodiča.", 400);
+        return;
+    }
+
+    if (
+        new Set(addonIds).size !== addonIds.length ||
+        addonIds.some(id => !Number.isSafeInteger(id) || !options.addons.some(addon => addon.id === id))
+    ) {
+        renderEventForm(res, options, values, "Odabrani dodaci nisu valjani.", 400);
+        return;
+    }
+
+    const selectedAddons: NewEventAddon[] = [];
+    for (const addonId of addonIds) {
+        const addonValues = values.addonValues[addonId];
+        const price = addonValues ? Number(addonValues.price) : NaN;
+        const addonCapacity = addonValues ? Number(addonValues.capacity) : NaN;
+        const description = addonValues?.description.trim() ?? "";
+
+        if (
+            !Number.isFinite(price) || price < 0 ||
+            !Number.isSafeInteger(addonCapacity) || addonCapacity <= 0 ||
+            description.length > 1000
+        ) {
+            renderEventForm(
+                res,
+                options,
+                values,
+                "Provjerite cijenu, kapacitet i opis odabranih dodataka.",
+                400
+            );
+            return;
+        }
+
+        selectedAddons.push({ addonId, description, price, capacity: addonCapacity });
     }
 
     try {
@@ -71,19 +186,28 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
             startDateTime,
             capacity,
             state: EventState.Scheduled,
-        }, tripId, []);
-        res.redirect(`/events/${eventId}`);
+        }, tripId, selectedAddons, guideIds);
+        res.redirect("/events");
     } catch (error) {
-        if (error instanceof NotFoundError) {
-            res.status(400).render("event-form", {
-                error: "Izlet s navedenim ID-om ne postoji.",
+        if (error instanceof NotFoundError || error instanceof RoleError) {
+            renderEventForm(
+                res,
+                options,
                 values,
-            });
+                "Provjerite izlet, vodiče i odabrane dodatke.",
+                400
+            );
             return;
         }
 
         console.error("Could not create event:", error);
-        res.status(500).send("Could not create event.");
+        renderEventForm(
+            res,
+            options,
+            values,
+            "Događaj nije kreiran. Pokušajte ponovno.",
+            500
+        );
     }
 });
 
