@@ -1,7 +1,7 @@
 import pool from '../connect'
 import { NotFoundError, RoleError } from '../errors'
 import { Trip, trips } from './trips.model'
-import { addons, EventAddon, NewEventAddon } from './addons.model'
+import { addons, EventAddon, NewAddon, NewEventAddon } from './addons.model'
 import { Pool, PoolClient } from 'pg'
 import { Role, User, users } from './users.model'
 
@@ -105,7 +105,13 @@ class Events {
         return response.rowCount != 0;
     }
 
-    async createEvent(event : NewEvent, tripId : number, availableAddons : NewEventAddon[], availableGuideIds : number[]) : Promise<number> {
+    async createEvent(
+        event : NewEvent,
+        tripId : number,
+        availableAddons : NewEventAddon[],
+        availableGuideIds : number[],
+        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, 'addonId'> }
+    ) : Promise<number> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -130,6 +136,11 @@ class Events {
             ]);
 
             let eventId = response.rows[0].id;
+
+            if (newAddon) {
+                const addonId = await addons.createAddon(newAddon.addon, client);
+                await addons.addEventAddon(eventId, { ...newAddon.eventAddon, addonId }, client);
+            }
 
             for (const addon of availableAddons) {
                 await addons.addEventAddon(eventId, addon, client);

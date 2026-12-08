@@ -175,20 +175,30 @@
                 <fieldset class="border rounded p-3 mb-4">
                   <legend class="float-none w-auto px-2 fs-6 mb-0">Dodaci za događaj</legend>
                   <p class="form-text mt-1">Odaberite nijedan, jedan ili više dodataka.</p>
-                  <% if (addons.length > 0) { %>
-                    <label for="addonSearch" class="form-label">Pretraži dodatke</label>
-                    <div class="position-relative">
-                      <input
-                        type="search"
-                        class="form-control"
-                        id="addonSearch"
-                        placeholder="Upišite naziv dodatka"
-                        autocomplete="off"
-                        role="combobox"
-                        aria-autocomplete="list"
-                        aria-expanded="false"
-                        aria-controls="addonSuggestions"
-                      />
+                  <label for="addonSearch" class="form-label">Pretraži dodatke</label>
+                  <div class="position-relative">
+                      <div class="d-flex gap-2">
+                        <input
+                          type="search"
+                          class="form-control"
+                          id="addonSearch"
+                          placeholder="Upišite naziv dodatka"
+                          autocomplete="off"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded="false"
+                          aria-controls="addonSuggestions"
+                        />
+                        <button
+                          type="button"
+                          class="btn btn-outline-secondary text-nowrap"
+                          id="newAddonToggle"
+                          aria-expanded="<%= values.newAddonOpen === '1' %>"
+                          aria-controls="newAddonFields"
+                        >
+                          <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Novi dodatak
+                        </button>
+                      </div>
                       <div class="dropdown-menu w-100" id="addonSuggestions" role="listbox">
                         <% addons.forEach(addon => { %>
                           <button
@@ -202,6 +212,74 @@
                         <% }); %>
                         <div class="dropdown-item text-body-secondary" data-search-empty hidden>
                           Nema rezultata pretrage.
+                        </div>
+                      </div>
+                    </div>
+
+                    <input type="hidden" name="newAddonOpen" id="newAddonOpen" value="<%= values.newAddonOpen %>" />
+                    <div
+                      class="border rounded p-3 mt-3 <%= values.newAddonOpen === '1' ? '' : 'd-none' %>"
+                      id="newAddonFields"
+                    >
+                      <h3 class="h6 mb-3">Novi dodatak</h3>
+                      <div class="row g-3">
+                        <div class="col-12 col-sm-6">
+                          <label for="newAddonName" class="form-label">Naziv dodatka</label>
+                          <input
+                            type="text"
+                            class="form-control"
+                            id="newAddonName"
+                            name="newAddonName"
+                            maxlength="100"
+                            value="<%= values.newAddonName %>"
+                          />
+                        </div>
+                        <div class="col-12 col-sm-6">
+                          <label for="newAddonDefaultPrice" class="form-label">Osnovna cijena (€)</label>
+                          <input
+                            type="number"
+                            class="form-control"
+                            id="newAddonDefaultPrice"
+                            name="newAddonDefaultPrice"
+                            min="0"
+                            step="0.01"
+                            value="<%= values.newAddonDefaultPrice %>"
+                          />
+                        </div>
+                        <div class="col-12">
+                          <label for="newAddonDescription" class="form-label">Opis za ovaj događaj</label>
+                          <input
+                            type="text"
+                            class="form-control"
+                            id="newAddonDescription"
+                            name="newAddonDescription"
+                            maxlength="1000"
+                            value="<%= values.newAddonDescription %>"
+                          />
+                        </div>
+                        <div class="col-12 col-sm-6">
+                          <label for="newAddonPrice" class="form-label">Cijena za ovaj događaj (€)</label>
+                          <input
+                            type="number"
+                            class="form-control"
+                            id="newAddonPrice"
+                            name="newAddonPrice"
+                            min="0"
+                            step="0.01"
+                            value="<%= values.newAddonPrice || values.newAddonDefaultPrice %>"
+                          />
+                        </div>
+                        <div class="col-12 col-sm-6">
+                          <label for="newAddonCapacity" class="form-label">Kapacitet za ovaj događaj</label>
+                          <input
+                            type="number"
+                            class="form-control"
+                            id="newAddonCapacity"
+                            name="newAddonCapacity"
+                            min="1"
+                            step="1"
+                            value="<%= values.newAddonCapacity || values.capacity %>"
+                          />
                         </div>
                       </div>
                     </div>
@@ -273,9 +351,6 @@
                         Nije odabran nijedan dodatak.
                       </span>
                     </div>
-                  <% } else { %>
-                    <p class="text-body-secondary mb-0">Nema aktivnih dodataka za odabir.</p>
-                  <% } %>
                 </fieldset>
 
                 <div class="d-flex align-items-center gap-2 text-body-secondary small mb-4">
@@ -303,6 +378,36 @@
       const tripId = document.getElementById("tripId");
       const guideSearch = document.getElementById("guideSearch");
       const addonSearch = document.getElementById("addonSearch");
+      const newAddonToggle = document.getElementById("newAddonToggle");
+      const newAddonFields = document.getElementById("newAddonFields");
+      const newAddonOpen = document.getElementById("newAddonOpen");
+      const newAddonInputs = Array.from(newAddonFields.querySelectorAll("input"));
+
+      function setNewAddonOpen(isOpen) {
+        newAddonFields.classList.toggle("d-none", !isOpen);
+        newAddonToggle.setAttribute("aria-expanded", String(isOpen));
+        newAddonOpen.value = isOpen ? "1" : "";
+        newAddonInputs.forEach(input => {
+          input.disabled = !isOpen;
+          input.required = isOpen && ["newAddonName", "newAddonDefaultPrice"].includes(input.id);
+        });
+        if (isOpen) {
+          const defaultPrice = document.getElementById("newAddonDefaultPrice");
+          const eventPrice = document.getElementById("newAddonPrice");
+          const eventCapacity = document.getElementById("newAddonCapacity");
+          if (!eventPrice.value) eventPrice.value = defaultPrice.value;
+          if (!eventCapacity.value) eventCapacity.value = document.getElementById("capacity").value;
+        }
+      }
+
+      newAddonToggle.addEventListener("click", () => {
+        setNewAddonOpen(newAddonFields.classList.contains("d-none"));
+      });
+      setNewAddonOpen(newAddonOpen.value === "1");
+      document.getElementById("newAddonDefaultPrice").addEventListener("input", event => {
+        const eventPrice = document.getElementById("newAddonPrice");
+        if (!eventPrice.value) eventPrice.value = event.target.value;
+      });
 
       function setupSearchDropdown(input, menu, isSelected, onSelect) {
         if (!input || !menu) return;

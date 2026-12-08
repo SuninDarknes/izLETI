@@ -3,7 +3,7 @@ import { NotFoundError, RoleError } from "../errors";
 import { events, EventState, EventOrdering, SortDirection } from "../model/events.model";
 import { requireOrganizer } from "../middleware/authorization";
 import { User, users } from "../model/users.model";
-import { addons, Addon, NewEventAddon } from "../model/addons.model";
+import { addons, Addon, NewAddon, NewEventAddon } from "../model/addons.model";
 import { trips, TripOption } from "../model/trips.model";
 
 const router: Router = Router();
@@ -15,6 +15,12 @@ type EventFormValues = {
     guideIds: string[];
     addonIds: string[];
     addonValues: Record<string, { description: string; price: string; capacity: string }>;
+    newAddonOpen: string;
+    newAddonName: string;
+    newAddonDefaultPrice: string;
+    newAddonDescription: string;
+    newAddonPrice: string;
+    newAddonCapacity: string;
 };
 
 type EventFormOptions = {
@@ -54,6 +60,12 @@ function eventFormValues(body: any, addonOptions: Addon[]): EventFormValues {
         guideIds: formStringArray(body.guideIds),
         addonIds: formStringArray(body.addonIds),
         addonValues,
+        newAddonOpen: formString(body.newAddonOpen),
+        newAddonName: formString(body.newAddonName),
+        newAddonDefaultPrice: formString(body.newAddonDefaultPrice),
+        newAddonDescription: formString(body.newAddonDescription),
+        newAddonPrice: formString(body.newAddonPrice),
+        newAddonCapacity: formString(body.newAddonCapacity),
     };
 }
 
@@ -128,6 +140,13 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
     const capacity = Number(values.capacity);
     const guideIds = values.guideIds.map(Number);
     const addonIds = values.addonIds.map(Number);
+    const newAddonName = values.newAddonName.trim();
+    const newAddonDefaultPrice = values.newAddonDefaultPrice === ""
+        ? NaN
+        : Number(values.newAddonDefaultPrice);
+    const hasNewAddon = values.newAddonOpen === "1" ||
+        newAddonName !== "" ||
+        values.newAddonDefaultPrice !== "";
 
     if (
         !options.trips.some(trip => trip.id === tripId) ||
@@ -161,6 +180,39 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
         return;
     }
 
+    let newAddon: { addon: NewAddon; eventAddon: Omit<NewEventAddon, "addonId"> } | undefined;
+    if (hasNewAddon) {
+        const price = values.newAddonPrice === ""
+            ? newAddonDefaultPrice
+            : Number(values.newAddonPrice);
+        const addonCapacity = values.newAddonCapacity === ""
+            ? capacity
+            : Number(values.newAddonCapacity);
+        const description = values.newAddonDescription.trim();
+
+        if (
+            newAddonName.length === 0 || newAddonName.length > 100 ||
+            !Number.isFinite(newAddonDefaultPrice) || newAddonDefaultPrice < 0 ||
+            !Number.isFinite(price) || price < 0 ||
+            !Number.isSafeInteger(addonCapacity) || addonCapacity <= 0 ||
+            description.length > 1000
+        ) {
+            renderEventForm(
+                res,
+                options,
+                { ...values, newAddonOpen: "1" },
+                "Provjerite naziv, cijenu, kapacitet i opis novog dodatka.",
+                400
+            );
+            return;
+        }
+
+        newAddon = {
+            addon: { name: newAddonName, defaultPrice: newAddonDefaultPrice },
+            eventAddon: { description, price, capacity: addonCapacity },
+        };
+    }
+
     const selectedAddons: NewEventAddon[] = [];
     for (const addonId of addonIds) {
         const addonValues = values.addonValues[addonId];
@@ -191,7 +243,7 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
             startDateTime,
             capacity,
             state: EventState.Scheduled,
-        }, tripId, selectedAddons, guideIds);
+        }, tripId, selectedAddons, guideIds, newAddon);
         res.redirect("/events");
     } catch (error) {
         if (error instanceof NotFoundError || error instanceof RoleError) {

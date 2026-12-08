@@ -114,8 +114,8 @@ class Addons {
     * Creates a new addon in the database.
     * @returns Id of the created addon.
     */
-    async createAddon(addon : NewAddon) : Promise<number> {
-        let response =  await pool.query<{id : number}>(`
+    async createAddon(addon : NewAddon, client : Pool | PoolClient = pool) : Promise<number> {
+        let response =  await client.query<{id : number}>(`
             INSERT INTO addons (name, defaultPrice, active)
             VALUES ($1, $2, true)
             RETURNING id;
