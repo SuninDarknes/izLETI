@@ -48,10 +48,8 @@ export type NewReservationAddon = {
     quantity : number,
 }
 
-export type ReservationAddon = {
+export type ReservationAddon = NewReservationAddon & {
     id : number,
-    quantity : number,
-    eventAddonId : number,
     reservationId : number
 }
 

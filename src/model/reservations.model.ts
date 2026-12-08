@@ -3,7 +3,7 @@ import pool from '../connect'
 import { NotFoundError } from '../errors'
 import { events, Event, EventState } from './events.model';
 import { User, users } from './users.model';
-import { addons, NewReservationAddon } from './addons.model';
+import { addons, NewReservationAddon, ReservationAddon } from './addons.model';
 
 export enum ReservationState {
     Pending = "pending", // waiting for organizer approval
@@ -13,13 +13,21 @@ export enum ReservationState {
     Completed = "completed" // when the event is completed, user can rate the trip and guide
 }
 
-export type Reservation = {
-    id : number,
+export type NewReservation = {
     numPeople : number,
+    state : ReservationState
+}
+
+export type EditReservation = NewReservation & {
+    id : number,
+    chosenEventGuideId : number,
+    chosenAddons : ReservationAddon[]
+}
+
+export type Reservation = Omit<EditReservation, 'chosenEventGuideId'> & {
     createdAt : Date,
     user : User,
     event : Event,
-    state : ReservationState,
     guide : User
 }
 
@@ -33,7 +41,7 @@ type ReservationRow = {
     guideid : number
 }
 
-function rowToReservation(row : ReservationRow, user : User, event : Event, guide : User) : Reservation {
+function rowToReservation(row : ReservationRow, user : User, event : Event, guide : User, chosenAddons : ReservationAddon[]) : Reservation {
     return {
         id : row.id,
         numPeople : row.numpeople,
@@ -41,7 +49,8 @@ function rowToReservation(row : ReservationRow, user : User, event : Event, guid
         user : user,
         event : event,
         state : row.state as ReservationState,
-        guide : guide
+        guide : guide,
+        chosenAddons : chosenAddons
     };
 }
 
@@ -59,11 +68,10 @@ class Reservations {
     }
 
     async createReservation(
-        numPeople : number,
+        reservation : NewReservation,
         userId : number,
         eventId : number,
         chosenEventGuideId : number,
-        state : ReservationState = ReservationState.Pending,
         chosenAddons : NewReservationAddon[] = []) : Promise<number> {
 
         const client = await pool.connect();
@@ -87,10 +95,10 @@ class Reservations {
                     $6)
                 RETURNING id`,
                 [
-                    numPeople,
+                    reservation.numPeople,
                     userId,
                     eventId,
-                    state,
+                    reservation.state,
                     chosenEventGuideId
                 ]);
             
@@ -128,14 +136,52 @@ class Reservations {
 
         let row = response.rows[0];
 
-        let [user, event, guide] = await Promise.all([
+        let [user, event, guide, chosenAddons] = await Promise.all([
             users.getUser(row.userid),
             events.getEvent(row.eventid),
-            users.getUser(row.guideid)
+            users.getUser(row.guideid),
+            addons.getReservationAddons(row.id)
         ]);
 
-        return rowToReservation(row, user, event, guide);
+        return rowToReservation(row, user, event, guide, chosenAddons);
     }
+
+    /*async editReservation(reservation : EditReservation) {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+
+            let response = await pool.query(`
+                UPDATE reservations
+                SET
+                    numPeople = $2,
+                    capacity = $3,
+                    stateId = (SELECT id FROM reservationStates where LOWER(name) = LOWER($4))
+                WHERE id = $1;
+            `,
+            [
+                reservation.id,
+                reservation.numPeople,
+
+                reservation.chosenEventGuideId
+                reservation.state
+            ]);
+    
+            if (!response.rowCount) {
+                throw new NotFoundError('Event', event.id);
+            }
+
+            await client.query('COMMIT');
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        }
+        finally {
+            client.release();
+        }
+
+    }*/
 }
 
 export const reservations = new Reservations();
