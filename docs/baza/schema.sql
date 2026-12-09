@@ -265,3 +265,33 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_check_addon_event
 BEFORE INSERT OR UPDATE ON ReservationAddon
 FOR EACH ROW EXECUTE FUNCTION check_addon_matches_event();
+
+-- ---------------------------------------------------------------------------
+-- Pogled za statistiku: ukupan iznos po rezervaciji.
+-- Osnovna cijena izleta puta broj osoba, uvecano za odabrane dodatke.
+-- Koriste ga prihod, popunjenost, najtrazeniji izleti i najtrazeniji dodatci,
+-- pa je izracun na jednom mjestu umjesto da se ponavlja u svakom upitu.
+-- ---------------------------------------------------------------------------
+CREATE VIEW ReservationTotals AS
+SELECT
+  r.id AS reservationId,
+  r.userId AS userId,
+  r.eventId AS eventId,
+  e.tripId AS tripId,
+  e.startDatetime AS eventStart,
+  r.createdAt AS reservedAt,
+  rs.name AS reservationState,
+  r.numPeople AS numPeople,
+  t.basePrice * r.numPeople AS baseAmount,
+  COALESCE(a.addonAmount, 0) AS addonAmount,
+  t.basePrice * r.numPeople + COALESCE(a.addonAmount, 0) AS totalAmount
+FROM Reservations r
+JOIN Events e ON e.id = r.eventId
+JOIN Trips t ON t.id = e.tripId
+JOIN ReservationStates rs ON rs.id = r.stateId
+LEFT JOIN (
+  SELECT ra.reservationId, SUM(ea.price * ra.quantity) AS addonAmount
+  FROM ReservationAddon ra
+  JOIN EventAddons ea ON ea.id = ra.eventAddonId
+  GROUP BY ra.reservationId
+) a ON a.reservationId = r.id;
