@@ -9,15 +9,32 @@ export type DateRange = {
     to? : Date
 }
 
-export type ReservationCount = {
+export type Grouping = 'day' | 'week' | 'month' | 'year';
+
+export type ReservationCountBucket = {
+    periodStart : string,
     reservations : number,
     people : number
+}
+
+export type ReservationCount = {
+    reservations : number,
+    people : number,
+    buckets? : ReservationCountBucket[]
+}
+
+export type RevenueBucket = {
+    periodStart : string,
+    base : number,
+    addons : number,
+    total : number
 }
 
 export type Revenue = {
     base : number,
     addons : number,
-    total : number
+    total : number,
+    buckets? : RevenueBucket[]
 }
 
 export type EventOccupancy = {
@@ -105,8 +122,39 @@ function num(value : unknown) : number {
     return value === null || value === undefined ? 0 : Number(value);
 }
 
+/**
+ * Gornja granica zadana samom ponoci znaci "zakljucno s tim danom", inace bi
+ * cijeli zadnji dan ispao iz rezultata. Obradena su oba nacina na koji ruta
+ * moze parsirati datum: new Date("2026-10-10") daje ponoc po UTC-u, a
+ * new Date("2026-10-10T00:00:00") lokalnu ponoc.
+ */
+function endOfDayIfMidnight(date : Date) : Date {
+    let copy = new Date(date.getTime());
+
+    if (copy.getHours() === 0 && copy.getMinutes() === 0
+        && copy.getSeconds() === 0 && copy.getMilliseconds() === 0) {
+        copy.setHours(23, 59, 59, 999);
+        return copy;
+    }
+    if (copy.getUTCHours() === 0 && copy.getUTCMinutes() === 0
+        && copy.getUTCSeconds() === 0 && copy.getUTCMilliseconds() === 0) {
+        copy.setUTCHours(23, 59, 59, 999);
+        return copy;
+    }
+    return copy;
+}
+
 function bounds(range : DateRange) : [Date | null, Date | null] {
-    return [range.from ?? null, range.to ?? null];
+    return [range.from ?? null, range.to ? endOfDayIfMidnight(range.to) : null];
+}
+
+const GROUPINGS : Grouping[] = ['day', 'week', 'month', 'year'];
+
+function checkGrouping(value : Grouping) : Grouping {
+    if (!GROUPINGS.includes(value)) {
+        throw new Error(`Nepoznato grupiranje: ${value}. Dopusteno: ${GROUPINGS.join(', ')}`);
+    }
+    return value;
 }
 
 function pad(value : number) : string {
@@ -120,6 +168,11 @@ function pad(value : number) : string {
  * getDate() vraca 1-31 i vec je tocan, zato on nema +1.
  * Ne mijesati s getDay(), koji vraca dan u tjednu (0-6).
  */
+function formatDate(date : Date) : string {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Datum u lokalnoj vremenskoj zoni; toISOString() bi pomaknuo dan unazad. */
 function formatDateTime(date : Date) : string {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
          + ` ${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -145,47 +198,106 @@ class Statistic {
      * Broj rezervacija i ukupan broj osoba, po datumu nastanka rezervacije.
      * Otkazane i odbijene rezervacije se ne broje.
      */
-    async getReservationCount(range : DateRange = {}) : Promise<ReservationCount> {
+    async getReservationCount(range : DateRange = {}, groupBy? : Grouping) : Promise<ReservationCount> {
         let [from, to] = bounds(range);
 
-        let response = await pool.query<{reservations : string, people : string}>(`
+        if (!groupBy) {
+            let response = await pool.query<{reservations : string, people : string}>(`
+                SELECT
+                    COUNT(*) AS reservations,
+                    COALESCE(SUM(numPeople), 0) AS people
+                FROM ReservationTotals
+                WHERE LOWER(reservationState) = ANY($3::varchar[])
+                  AND ($1::timestamp IS NULL OR reservedAt >= $1)
+                  AND ($2::timestamp IS NULL OR reservedAt <= $2);
+            `, [from, to, OCCUPYING_STATES]);
+
+            return {
+                reservations : num(response.rows[0].reservations),
+                people : num(response.rows[0].people)
+            };
+        }
+
+        let response = await pool.query<{periodstart : Date, reservations : string, people : string}>(`
             SELECT
+                DATE_TRUNC($4, reservedAt) AS periodStart,
                 COUNT(*) AS reservations,
                 COALESCE(SUM(numPeople), 0) AS people
             FROM ReservationTotals
             WHERE LOWER(reservationState) = ANY($3::varchar[])
               AND ($1::timestamp IS NULL OR reservedAt >= $1)
-              AND ($2::timestamp IS NULL OR reservedAt <= $2);
-        `, [from, to, OCCUPYING_STATES]);
+              AND ($2::timestamp IS NULL OR reservedAt <= $2)
+            GROUP BY 1
+            ORDER BY 1;
+        `, [from, to, OCCUPYING_STATES, checkGrouping(groupBy)]);
+
+        let buckets = response.rows.map(row => ({
+            periodStart : formatDate(row.periodstart),
+            reservations : num(row.reservations),
+            people : num(row.people)
+        }));
 
         return {
-            reservations : num(response.rows[0].reservations),
-            people : num(response.rows[0].people)
+            reservations : buckets.reduce((sum, bucket) => sum + bucket.reservations, 0),
+            people : buckets.reduce((sum, bucket) => sum + bucket.people, 0),
+            buckets
         };
     }
 
     /**
      * Ostvareni prihod, po datumu dogadaja, razdvojen na osnovnu cijenu i dodatne usluge.
      */
-    async getRevenue(range : DateRange = {}) : Promise<Revenue> {
+    async getRevenue(range : DateRange = {}, groupBy? : Grouping) : Promise<Revenue> {
         let [from, to] = bounds(range);
 
-        let response = await pool.query<{base : string, addons : string, total : string}>(`
+        if (!groupBy) {
+            let response = await pool.query<{base : string, addons : string, total : string}>(`
+                SELECT
+                    COALESCE(SUM(baseAmount), 0) AS base,
+                    COALESCE(SUM(addonAmount), 0) AS addons,
+                    COALESCE(SUM(totalAmount), 0) AS total
+                FROM ReservationTotals
+                WHERE LOWER(reservationState) = ANY($3::varchar[])
+                  AND ($1::timestamp IS NULL OR eventStart >= $1)
+                  AND ($2::timestamp IS NULL OR eventStart <= $2);
+            `, [from, to, PAID_STATES]);
+
+            let row = response.rows[0];
+            return {
+                base : num(row.base),
+                addons : num(row.addons),
+                total : num(row.total)
+            };
+        }
+
+        let response = await pool.query<{
+            periodstart : Date, base : string, addons : string, total : string
+        }>(`
             SELECT
+                DATE_TRUNC($4, eventStart) AS periodStart,
                 COALESCE(SUM(baseAmount), 0) AS base,
                 COALESCE(SUM(addonAmount), 0) AS addons,
                 COALESCE(SUM(totalAmount), 0) AS total
             FROM ReservationTotals
             WHERE LOWER(reservationState) = ANY($3::varchar[])
               AND ($1::timestamp IS NULL OR eventStart >= $1)
-              AND ($2::timestamp IS NULL OR eventStart <= $2);
-        `, [from, to, PAID_STATES]);
+              AND ($2::timestamp IS NULL OR eventStart <= $2)
+            GROUP BY 1
+            ORDER BY 1;
+        `, [from, to, PAID_STATES, checkGrouping(groupBy)]);
 
-        let row = response.rows[0];
-        return {
+        let buckets = response.rows.map(row => ({
+            periodStart : formatDate(row.periodstart),
             base : num(row.base),
             addons : num(row.addons),
             total : num(row.total)
+        }));
+
+        return {
+            base : buckets.reduce((sum, bucket) => sum + bucket.base, 0),
+            addons : buckets.reduce((sum, bucket) => sum + bucket.addons, 0),
+            total : buckets.reduce((sum, bucket) => sum + bucket.total, 0),
+            buckets
         };
     }
 
@@ -422,13 +534,17 @@ class Statistic {
     /**
      * Svi statisticki podaci za razdoblje u jednom pozivu, upiti se izvode istovremeno.
      */
-    async getStatistics(range : DateRange = {}, limit : number = 10) : Promise<Statistics> {
+    async getStatistics(
+        range : DateRange = {},
+        limit : number = 10,
+        groupBy? : Grouping) : Promise<Statistics> {
+
         let [
             reservationCount, revenue, occupancy,
             topTrips, topActivities, topCategories, topAddons, averageRatings
         ] = await Promise.all([
-            this.getReservationCount(range),
-            this.getRevenue(range),
+            this.getReservationCount(range, groupBy),
+            this.getRevenue(range, groupBy),
             this.getEventOccupancy(range),
             this.getTopTrips(range, limit),
             this.getTopActivities(range, limit),
