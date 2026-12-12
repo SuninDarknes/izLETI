@@ -1,13 +1,13 @@
 import { Pool, PoolClient } from "pg"
 import pool from "../connect"
 import { NotFoundError } from "../errors"
-import { activities, Activity } from "./activities.model"
+import { activities, Activity, NewActivity } from "./activities.model"
 
 export type EditTrip = {
     id : number,
     name : string,
     description : string,
-    durationMinutes : number,
+    durationMinutes : number | null,
     meetingPointLatitude : number,
     meetingPointLongitude : number,
     maxParticipants : number,
@@ -15,6 +15,10 @@ export type EditTrip = {
 }
 
 export type NewTrip = Omit<EditTrip, "id">
+
+export type TripActivityInput =
+    | { activityId : number }
+    | { newActivity : NewActivity }
 
 export type TripOption = {
     id : number,
@@ -31,7 +35,7 @@ type TripRow = {
     id : number,
     name : string,
     description : string,
-    durationminutes : number,
+    durationminutes : number | null,
     meetingpointlatitude : string,
     meetingpointlongitude : string,
     maxparticipants : number,
@@ -97,20 +101,33 @@ class Trips {
         return response.rows;
     }
 
-    /**
+        /**
      * Creates a new trip and assigns the specified activities and tags to it.
-     * The activity IDs are assigned sequence orders based on their position in the provided array.
-     * All database operations are executed within a single transaction.
-     * @param trip - Data of the trip to create.
-     * @param activityIds - Array of IDs of activities to assign to the trip.
-     * @param tagIds - Array of IDs of tags to assign to the trip.
-     * @returns ID of the newly created trip.
-     * @throws {Error} If the trip or any of its relationships cannot be created.
+     * Each element of tripActivities is either an existing activity ({activityId})
+     * or a new activity ({newActivity}) which is created inside the same transaction.
+     * Sequence order is the position in the array.
+     * @throws {NotFoundError} If some of the existing activities do not exist or are inactive.
      */
-    async createTrip(trip : NewTrip, activityIds : number[], tagIds : number[]) : Promise<number> {
+    async createTrip(trip : NewTrip, tripActivities : TripActivityInput[], tagIds : number[]) : Promise<number> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+
+            // Existing activities must exist and be active.
+            const existingIds = tripActivities
+                .filter((a) : a is { activityId : number } => "activityId" in a)
+                .map(a => a.activityId);
+            if (existingIds.length > 0) {
+                const check = await client.query<{id : number}>(`
+                    SELECT id
+                    FROM activities
+                    WHERE id = ANY($1::int[])
+                    AND active = true;
+                `, [existingIds]);
+                if (check.rowCount !== new Set(existingIds).size) {
+                    throw new NotFoundError('Activity');
+                }
+            }
 
             let response = await client.query<{id : number}>(`
                 INSERT INTO trips (name, description, durationminutes, meetingPointLatitude, meetingPointLongitude, maxParticipants, basePrice, createdAt, active)
@@ -129,31 +146,25 @@ class Trips {
 
             let tripId = response.rows[0].id;
 
-            for (const [index, activityId] of activityIds.entries()) {
+            for (const [index, item] of tripActivities.entries()) {
+                const activityId = "activityId" in item
+                    ? item.activityId
+                    : await activities.createActivity(item.newActivity, client);
+
                 await client.query(`
                     INSERT INTO TripActivity (sequenceOrder, tripId, activityId)
                     VALUES ($1, $2, $3)
-                `,
-                [
-                    index,
-                    tripId,
-                    activityId
-                ]);
+                `, [index, tripId, activityId]);
             }
 
             for (let tagId of tagIds) {
                 await client.query(`
                     INSERT INTO TripTag (tripId, tagId)
                     VALUES ($1, $2)
-                `,
-                [
-                    tripId,
-                    tagId
-                ]);
+                `, [tripId, tagId]);
             }
 
             await client.query('COMMIT');
-
             return tripId;
         }
         catch (err) {
@@ -267,6 +278,20 @@ class Trips {
         ]);
 
         return response.rows[0].id;
+    }
+
+        /**
+     * Gets all active trip tags sorted alphabetically.
+     */
+    async getTags() : Promise<Tag[]> {
+        let response = await pool.query<Tag>(`
+            SELECT id, name
+            FROM tripTags
+            WHERE active = true
+            ORDER BY name;
+        `);
+
+        return response.rows;
     }
 
     /**

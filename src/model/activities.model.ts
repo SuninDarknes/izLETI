@@ -1,3 +1,4 @@
+import { Pool, PoolClient } from 'pg'
 import pool from '../connect'
 import { NotFoundError } from '../errors'
 
@@ -76,8 +77,8 @@ class Activities {
     * Creates a new activity in the database.
     * @returns Id of the created activity.
     */
-    async createActivity(activity : NewActivity) : Promise<number> {
-        let response =  await pool.query<{id : number}>(`
+    async createActivity(activity : NewActivity, client : Pool | PoolClient = pool) : Promise<number> {
+        let response =  await client.query<{id : number}>(`
             INSERT INTO activities (name, description, locationname, longitude, latitude, durationminutes, categoryId, active)
             VALUES ($1, $2, $3, $4, $5, $6, $7, true)
             RETURNING id;

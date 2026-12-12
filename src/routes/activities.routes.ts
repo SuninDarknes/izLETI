@@ -8,7 +8,7 @@ const router: Router = Router();
 
 const n = (v: unknown) => (v === undefined || v === "" ? NaN : Number(v));
 
-function parseActivity(b: any): NewActivity | null {
+export function parseActivity(b: any): NewActivity | null {
     const a = {
         name: String(b.name ?? "").trim(),
         description: String(b.description ?? "").trim(),
