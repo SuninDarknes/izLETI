@@ -1,13 +1,293 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="hr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Statistika – izLETI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link href="/css/dashboard.css" rel="stylesheet" />
 </head>
-<body>
-    <h1>You are on dashboard page</h1>
-    <%- include("./partials/under-construction.ejs") %>
+<body class="d-flex flex-column min-vh-100">
+  <%- include("./partials/header.ejs") %>
 
+  <main class="container flex-grow-1 py-5 stats-page">
+    <header class="mb-4">
+      <span class="badge rounded-pill text-bg-light border mb-2">
+        <i class="bi bi-bar-chart-line me-1" aria-hidden="true"></i>Statistika
+      </span>
+      <h1 class="display-6 mb-1">Statistika izleta</h1>
+      <p class="text-body-secondary mb-0">Pregled rezervacija, popunjenosti, prihoda i najtraženijih usluga.</p>
+    </header>
+
+    <section class="card shadow-sm stats-filter-card mb-4" aria-label="Filtri statistike">
+      <div class="card-body p-4 p-md-5">
+          <form action="/dashboard" method="get" class="row g-3 align-items-end">
+            <div class="col-12 col-sm-6 col-lg-3">
+              <label for="periodFrom" class="form-label fw-semibold">Datum od</label>
+              <input id="periodFrom" class="form-control" type="date" name="from" value="<%= from %>" />
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
+              <label for="periodTo" class="form-label fw-semibold">Datum do</label>
+              <input id="periodTo" class="form-control" type="date" name="to" value="<%= to %>" />
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
+              <label for="periodGroup" class="form-label fw-semibold">Grupiranje grafova</label>
+              <select id="periodGroup" class="form-select" name="groupBy">
+                <option value="day" <%= groupBy === 'day' ? 'selected' : '' %>>Po danu</option>
+                <option value="week" <%= groupBy === 'week' ? 'selected' : '' %>>Po tjednu</option>
+                <option value="month" <%= groupBy === 'month' ? 'selected' : '' %>>Po mjesecu</option>
+                <option value="year" <%= groupBy === 'year' ? 'selected' : '' %>>Po godini</option>
+              </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-3">
+              <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-outline-dark flex-grow-1" type="submit">
+                  <i class="bi bi-funnel me-1" aria-hidden="true"></i> Primijeni
+                </button>
+                <a class="btn btn-outline-secondary" href="/dashboard">Očisti</a>
+              </div>
+            </div>
+          </form>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+            <p class="small text-secondary mb-0">
+              <% if (from || to) { %>
+                Prikaz za odabrano razdoblje<%= from ? ' od ' + from : '' %><%= to ? ' do ' + to : '' %>.
+              <% } else { %>
+                Prikaz za cijelo dostupno razdoblje.
+              <% } %>
+            </p>
+            <a class="btn btn-sm btn-outline-dark" href="/dashboard/export?from=<%= encodeURIComponent(from) %>&amp;to=<%= encodeURIComponent(to) %>">
+              <i class="bi bi-download me-1" aria-hidden="true"></i> Izvezi rezervacije (CSV)
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <% if (error) { %>
+        <div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-circle me-2" aria-hidden="true"></i><%= error %></div>
+      <% } %>
+
+      <% if (data) { %>
+        <% const fmt = (value) => Number(value).toLocaleString('hr-HR'); %>
+        <% const eur = (value) => Number(value).toLocaleString('hr-HR', {style: 'currency', currency: 'EUR'}); %>
+        <% const pct = (value) => Number(value).toLocaleString('hr-HR', { maximumFractionDigits: 1 }) + ' %'; %>
+
+        <section class="row g-3 g-lg-4 mb-4" aria-label="Glavni pokazatelji">
+          <div class="col-6 col-xl-3">
+            <div class="stats-kpi shadow-sm h-100">
+              <div class="stats-kpi-top"><span>Rezervacije</span></div>
+              <div class="stats-kpi-value"><%= fmt(data.reservationCount.reservations) %></div>
+              <div class="stats-kpi-foot">Nisu uključene otkazane i odbijene</div>
+            </div>
+          </div>
+          <div class="col-6 col-xl-3">
+            <div class="stats-kpi shadow-sm h-100">
+              <div class="stats-kpi-top"><span>Rezervirana mjesta</span></div>
+              <div class="stats-kpi-value"><%= fmt(data.reservationCount.people) %></div>
+              <div class="stats-kpi-foot">Ukupan broj osoba</div>
+            </div>
+          </div>
+          <div class="col-6 col-xl-3">
+            <div class="stats-kpi shadow-sm h-100">
+              <div class="stats-kpi-top"><span>Prihodi</span></div>
+              <div class="stats-kpi-value stats-kpi-money"><%= eur(data.revenue.total) %></div>
+              <div class="stats-kpi-foot">Potvrđene i završene rezervacije</div>
+            </div>
+          </div>
+          <div class="col-6 col-xl-3">
+            <div class="stats-kpi shadow-sm h-100">
+              <div class="stats-kpi-top"><span>Prosj. popunjenost</span></div>
+              <div class="stats-kpi-value"><%= data.averageOccupancyPercent === null ? '—' : pct(data.averageOccupancyPercent) %></div>
+              <div class="stats-kpi-foot">Prosjek po događaju s kapacitetom</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="mb-4" aria-label="Prosječne ocjene">
+          <div class="row g-3 g-lg-4">
+            <div class="col-12 col-md-6">
+              <div class="stats-kpi shadow-sm h-100">
+                <div class="stats-kpi-top"><span>Prosječna ocjena izleta</span></div>
+                <div class="stats-kpi-value">
+                  <% if (data.averageRatings.trip === null) { %>
+                    —
+                  <% } else { %>
+                    <%= Number(data.averageRatings.trip).toLocaleString('hr-HR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %>
+                    <span class="fs-5 fw-normal text-secondary">/ 5</span>
+                  <% } %>
+                </div>
+                <div class="stats-kpi-foot">
+                  <%= data.averageRatings.tripCount ? 'Ukupno ocjena: ' + fmt(data.averageRatings.tripCount) : 'Nema ocjena u odabranom razdoblju.' %>
+                </div>
+              </div>
+            </div>
+            <div class="col-12 col-md-6">
+              <div class="stats-kpi shadow-sm h-100">
+                <div class="stats-kpi-top"><span>Prosječna ocjena vodiča</span></div>
+                <div class="stats-kpi-value">
+                  <% if (data.averageRatings.guide === null) { %>
+                    —
+                  <% } else { %>
+                    <%= Number(data.averageRatings.guide).toLocaleString('hr-HR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %>
+                    <span class="fs-5 fw-normal text-secondary">/ 5</span>
+                  <% } %>
+                </div>
+                <div class="stats-kpi-foot">
+                  <%= data.averageRatings.guideCount ? 'Ukupno ocjena: ' + fmt(data.averageRatings.guideCount) : 'Nema ocjena u odabranom razdoblju.' %>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="row g-4 mb-4" aria-label="Grafovi rezervacija i prihoda">
+          <div class="col-12 col-xl-6">
+            <div class="card stats-panel shadow-sm h-100">
+              <div class="card-body p-4">
+                <div class="stats-panel-heading">
+                  <div><h2 class="h5 mb-1">Rezervacije kroz vrijeme</h2><p class="small text-secondary mb-0">Prema datumu nastanka rezervacije</p></div>
+                </div>
+                <% if (data.reservationCount.buckets && data.reservationCount.buckets.length) { %>
+                  <div class="stats-chart"><canvas id="reservationChart" aria-label="Graf rezervacija i osoba kroz vrijeme" role="img"></canvas></div>
+                <% } else { %>
+                  <p class="stats-empty mb-0">Nema rezervacija u odabranom razdoblju.</p>
+                <% } %>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-xl-6">
+            <div class="card stats-panel shadow-sm h-100">
+              <div class="card-body p-4">
+                <div class="stats-panel-heading">
+                  <div><h2 class="h5 mb-1">Prihodi kroz vrijeme</h2><p class="small text-secondary mb-0">Osnovna cijena i dodatne usluge, prema datumu događaja</p></div>
+                </div>
+                <% if (data.revenue.buckets && data.revenue.buckets.length) { %>
+                  <div class="stats-chart"><canvas id="revenueChart" aria-label="Graf prihoda kroz vrijeme" role="img"></canvas></div>
+                <% } else { %>
+                  <p class="stats-empty mb-0">Nema ostvarenih prihoda u odabranom razdoblju.</p>
+                <% } %>
+                <div class="d-flex flex-wrap justify-content-between gap-2 small text-secondary mt-3">
+                  <span>Osnovna cijena: <strong class="text-dark"><%= eur(data.revenue.base) %></strong></span>
+                  <span>Dodatci: <strong class="text-dark"><%= eur(data.revenue.addons) %></strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="row g-4 mb-4" aria-label="Najtraženije aktivnosti i dodatci">
+          <div class="col-12 col-xl-6">
+            <div class="card stats-panel shadow-sm h-100">
+              <div class="card-body p-4">
+                <div class="stats-panel-heading">
+                  <div><h2 class="h5 mb-1">Najtraženije aktivnosti</h2><p class="small text-secondary mb-0">Top 5 po broju osoba na izletima koji ih sadrže</p></div>
+                </div>
+                <% if (data.topActivities.length) { %>
+                  <div class="stats-chart stats-chart-ranked"><canvas id="activitiesChart" aria-label="Najtraženije aktivnosti prema broju osoba" role="img"></canvas></div>
+                  <div class="stats-ranked-list">
+                    <% data.topActivities.forEach((item, index) => { %>
+                      <div class="stats-ranked-item">
+                        <span class="stats-rank"><%= index + 1 %></span>
+                        <div class="flex-grow-1 min-w-0"><div class="fw-semibold stats-truncate"><%= item.name %></div><div class="small text-secondary"><%= item.categoryName %></div></div>
+                        <span class="stats-number"><%= fmt(item.people) %> <small>osoba</small></span>
+                      </div>
+                    <% }); %>
+                  </div>
+                <% } else { %>
+                  <p class="stats-empty mb-0">Nema aktivnosti s potvrđenim ili završenim rezervacijama.</p>
+                <% } %>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-xl-6">
+            <div class="card stats-panel shadow-sm h-100">
+              <div class="card-body p-4">
+                <div class="stats-panel-heading">
+                  <div><h2 class="h5 mb-1">Najtraženije dodatne usluge</h2><p class="small text-secondary mb-0">Top 5 prema kupljenoj količini</p></div>
+                </div>
+                <% if (data.topAddons.length) { %>
+                  <div class="stats-chart stats-chart-ranked"><canvas id="addonsChart" aria-label="Najtraženiji dodatci prema količini" role="img"></canvas></div>
+                  <div class="stats-ranked-list">
+                    <% data.topAddons.forEach((item, index) => { %>
+                      <div class="stats-ranked-item">
+                        <span class="stats-rank"><%= index + 1 %></span>
+                        <div class="flex-grow-1 min-w-0"><div class="fw-semibold stats-truncate"><%= item.name %></div><div class="small text-secondary">Prihod: <%= eur(item.revenue) %></div></div>
+                        <span class="stats-number"><%= fmt(item.quantity) %> <small>kom.</small></span>
+                      </div>
+                    <% }); %>
+                  </div>
+                <% } else { %>
+                  <p class="stats-empty mb-0">Nema kupljenih dodatnih usluga u odabranom razdoblju.</p>
+                <% } %>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="row g-4 mb-4" aria-label="Popunjenost i najtraženiji izleti">
+          <div class="col-12 col-xl-7">
+            <div class="card stats-panel shadow-sm h-100">
+              <div class="card-body p-4">
+                <div class="stats-panel-heading">
+                  <div><h2 class="h5 mb-1">Popunjenost događaja</h2><p class="small text-secondary mb-0">Rezervirana mjesta u odnosu na kapacitet pojedinog termina</p></div>
+                </div>
+                <% if (data.occupancy.length) { %>
+                  <div class="stats-occupancy-list">
+                    <% data.occupancy.forEach(event => { %>
+                      <div class="stats-occupancy-item">
+                        <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                          <div><div class="fw-semibold"><%= event.tripName %></div><div class="small text-secondary"><%= new Date(event.startDateTime).toLocaleDateString('hr-HR', { day: 'numeric', month: 'short', year: 'numeric' }) %></div></div>
+                          <div class="text-end"><div class="fw-semibold"><%= event.capacity > 0 ? pct(event.occupancyPercent) : '—' %></div><div class="small text-secondary"><%= fmt(event.reserved) %> / <%= fmt(event.capacity) %> mjesta</div></div>
+                        </div>
+                        <div class="progress stats-progress" role="progressbar" aria-label="Popunjenost: <%= event.tripName %>" aria-valuenow="<%= Math.max(0, Math.min(100, event.occupancyPercent)) %>" aria-valuemin="0" aria-valuemax="100">
+                          <div class="progress-bar <%= event.occupancyPercent >= 90 ? 'stats-progress-high' : '' %>" style="width: <%= Math.max(0, Math.min(100, event.occupancyPercent)) %>%"></div>
+                        </div>
+                      </div>
+                    <% }); %>
+                  </div>
+                <% } else { %>
+                  <p class="stats-empty mb-0">Nema događaja za odabrano razdoblje.</p>
+                <% } %>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-xl-5">
+            <div class="card stats-panel shadow-sm h-100">
+              <div class="card-body p-4">
+                <div class="stats-panel-heading">
+                  <div><h2 class="h5 mb-1">Najtraženiji izleti</h2><p class="small text-secondary mb-0">Top 5 prema broju osoba</p></div>
+                </div>
+                <% if (data.topTrips.length) { %>
+                  <div class="stats-trip-list">
+                    <% data.topTrips.forEach((trip, index) => { %>
+                      <div class="stats-trip-item">
+                        <span class="stats-rank"><%= index + 1 %></span>
+                        <div class="flex-grow-1 min-w-0"><div class="fw-semibold stats-truncate"><%= trip.name %></div><div class="small text-secondary"><%= fmt(trip.reservations) %> rezervacija · <%= eur(trip.revenue) %></div></div>
+                        <span class="stats-trip-count"><%= fmt(trip.people) %> <small>osoba</small></span>
+                      </div>
+                    <% }); %>
+                  </div>
+                <% } else { %>
+                  <p class="stats-empty mb-0">Nema izleta s potvrđenim ili završenim rezervacijama.</p>
+                <% } %>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <script id="stats-chart-data" type="application/json"><%- JSON.stringify({
+          groupBy,
+          reservations: data.reservationCount.buckets || [],
+          revenue: data.revenue.buckets || [],
+          activities: data.topActivities,
+          addons: data.topAddons
+        }).replace(/</g, '\\u003c') %></script>
+      <% } %>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
+  <script src="/js/dashboard.js" defer></script>
 </body>
 </html>
