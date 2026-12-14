@@ -31,7 +31,8 @@ INSERT INTO ReservationStates (name) VALUES
   ('Pending'),    -- id 1
   ('Confirmed'),  -- id 2
   ('Cancelled'),  -- id 3
-  ('Completed');  -- id 4
+  ('Rejected'); -- id 4
+  ('Completed');  -- id 5
 
 INSERT INTO ActivityCategories (name, active) VALUES
   ('Culture',      TRUE),   -- id 1
@@ -179,11 +180,11 @@ INSERT INTO Reservations (numPeople, createdAt, userId, eventId, stateId, eventG
   (2, '2026-10-20 12:00:00', 4, 1, 2, 1),  -- id 1: John, event 1, confirmed, guide Marco
   (4, '2026-10-22 18:30:00', 5, 1, 1, 6),  -- id 2: Emma, event 1, pending,   guide Ines
   (3, '2026-10-25 09:10:00', 5, 2, 2, 2),  -- id 3: Emma, event 2, confirmed, guide Ines
-  (2, '2026-09-28 15:00:00', 4, 4, 4, 4),  -- id 4: John, event 4, completed, guide Ines
-  (1, '2026-09-30 11:45:00', 6, 4, 4, 4),  -- id 5: Pablo, event 4, completed, guide Ines
+  (2, '2026-09-28 15:00:00', 4, 4, 5, 4),  -- id 4: John, event 4, completed, guide Ines
+  (1, '2026-09-30 11:45:00', 6, 4, 5, 4),  -- id 5: Pablo, event 4, completed, guide Ines
   (2, '2026-10-05 20:00:00', 4, 5, 3, 5),  -- id 6: John, event 5, cancelled, guide Marco
   (2, '2026-10-28 10:00:00', 4, 3, 1, 3),  -- id 7: John, event 3, pending,   guide Marco
-  (2, '2026-10-01 13:20:00', 5, 4, 4, 4);  -- id 8: Emma, event 4, completed, guide Ines
+  (2, '2026-10-01 13:20:00', 5, 4, 6, 4);  -- id 8: Emma, event 4, rejected, guide Ines
 
 -- The trigger requires each eventAddon to belong to the same event as its reservation.
 INSERT INTO ReservationAddon (quantity, eventAddonId, reservationId) VALUES
