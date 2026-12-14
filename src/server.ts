@@ -53,6 +53,7 @@ app.get("/health", async (req: Request, res: Response) => {
 app.use(async (req: Request, res: Response, next) => {
     const userId = req.session.user?.id;
     res.locals.isAdmin = false;
+    res.locals.isOwner = false;
 
     if (!userId) {
         next();
@@ -60,7 +61,12 @@ app.use(async (req: Request, res: Response, next) => {
     }
 
     try {
-        res.locals.isAdmin = await users.isAdmin(Number(userId));
+        const [isAdmin, isOwner] = await Promise.all([
+            users.isAdmin(Number(userId)),
+            users.isOwner(Number(userId)),
+        ]);
+        res.locals.isAdmin = isAdmin;
+        res.locals.isOwner = isOwner;
         next();
     } catch (error) {
         console.error("Could not verify admin access for page navigation:", error);
