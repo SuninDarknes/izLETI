@@ -31,7 +31,7 @@ INSERT INTO ReservationStates (name) VALUES
   ('Pending'),    -- id 1
   ('Confirmed'),  -- id 2
   ('Cancelled'),  -- id 3
-  ('Rejected'); -- id 4
+  ('Rejected'),   -- id 4
   ('Completed');  -- id 5
 
 INSERT INTO ActivityCategories (name, active) VALUES
@@ -145,7 +145,18 @@ INSERT INTO Events (startDatetime, capacity, tripId, stateId) VALUES
   ('2026-12-06 09:00:00', 10,   3, 1),  -- id 3: upcoming, scheduled
   ('2026-10-10 10:00:00', 12,   1, 3),  -- id 4: past, completed
   ('2026-10-25 17:00:00', 8,    2, 4),  -- id 5: past, cancelled
-  ('2026-11-29 10:00:00', 12,   1, 1);  -- id 6: upcoming, scheduled, no reservations yet
+  ('2026-11-29 10:00:00', 12,   1, 1),  -- id 6: upcoming, scheduled, no reservations yet
+  ('2026-12-09 10:00:00', 12,   1, 1),  -- id 7
+  ('2026-12-10 10:00:00', 12,   1, 1),  -- id 8
+  ('2026-12-11 10:00:00', 12,   1, 1),  -- id 9
+  ('2026-12-12 10:00:00', 12,   1, 1),  -- id 10
+  ('2026-12-13 10:00:00', 12,   1, 1),  -- id 11
+  ('2026-12-14 10:00:00', 12,   1, 1),  -- id 12
+  ('2026-12-15 10:00:00', 12,   1, 1),  -- id 13
+  ('2026-12-16 10:00:00', 12,   1, 1),  -- id 14
+  ('2026-12-17 10:00:00', 12,   1, 1),  -- id 15
+  ('2026-12-18 10:00:00', 12,   1, 1),  -- id 16
+  ('2026-12-19 10:00:00', 12,   1, 1);  -- id 17
 
 INSERT INTO EventGuides (eventId, guideId) VALUES
   (1, 2),  -- id 1: Event 1: Marco
@@ -154,7 +165,18 @@ INSERT INTO EventGuides (eventId, guideId) VALUES
   (4, 3),  -- id 4: Event 4: Ines
   (5, 2),  -- id 5: Event 5: Marco
   (1, 3),  -- id 6: Event 1 also has Ines (two guides)
-  (6, 2);  -- id 7: Event 6: Marco
+  (6, 2),  -- id 7: Event 6: Marco
+  (7, 2),  -- id 8: Event 7: Marco
+  (8, 2),  -- id 9: Event 8: Marco
+  (9, 2),  -- id 10: Event 9: Marco
+  (10, 2), -- id 11: Event 10: Marco
+  (11, 2), -- id 12: Event 11: Marco
+  (12, 2), -- id 13: Event 12: Marco
+  (13, 2), -- id 14: Event 13: Marco
+  (14, 2), -- id 15: Event 14: Marco
+  (15, 2), -- id 16: Event 15: Marco
+  (16, 2), -- id 17: Event 16: Marco
+  (17, 2); -- id 18: Event 17: Marco
 
 -- ---------- Addons ----------
 
@@ -184,7 +206,7 @@ INSERT INTO Reservations (numPeople, createdAt, userId, eventId, stateId, eventG
   (1, '2026-09-30 11:45:00', 6, 4, 5, 4),  -- id 5: Pablo, event 4, completed, guide Ines
   (2, '2026-10-05 20:00:00', 4, 5, 3, 5),  -- id 6: John, event 5, cancelled, guide Marco
   (2, '2026-10-28 10:00:00', 4, 3, 1, 3),  -- id 7: John, event 3, pending,   guide Marco
-  (2, '2026-10-01 13:20:00', 5, 4, 6, 4);  -- id 8: Emma, event 4, rejected, guide Ines
+  (2, '2026-10-01 13:20:00', 5, 4, 5, 4);  -- id 8: Emma, event 4, completed, guide Ines
 
 -- The trigger requires each eventAddon to belong to the same event as its reservation.
 INSERT INTO ReservationAddon (quantity, eventAddonId, reservationId) VALUES

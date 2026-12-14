@@ -8,7 +8,7 @@ const router: Router = Router();
 
 const n = (v: unknown) => (v === undefined || v === "" ? NaN : Number(v));
 
-function parseActivity(b: any): NewActivity | null {
+export function parseActivity(b: any): NewActivity | null {
     const a = {
         name: String(b.name ?? "").trim(),
         description: String(b.description ?? "").trim(),
@@ -196,6 +196,26 @@ router.post("/:id/edit", requireOrganizer, async (req: Request, res: Response) =
             categories: await activities.getCategories(),
             error: "Promjene nisu spremljene. Provjeri kategoriju i ostala polja.",
         });
+    }
+});
+
+router.post("/:id/delete", requireOrganizer, async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    try {
+        await activities.deleteActivity(id);
+        res.redirect("/activities");
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+        console.error("Could not deactivate activity:", error);
+        res.status(500).send("Could not deactivate activity.");
     }
 });
 

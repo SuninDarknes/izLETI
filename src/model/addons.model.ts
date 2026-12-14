@@ -114,8 +114,8 @@ class Addons {
     * Creates a new addon in the database.
     * @returns Id of the created addon.
     */
-    async createAddon(addon : NewAddon) : Promise<number> {
-        let response =  await pool.query<{id : number}>(`
+    async createAddon(addon : NewAddon, client : Pool | PoolClient = pool) : Promise<number> {
+        let response =  await client.query<{id : number}>(`
             INSERT INTO addons (name, defaultPrice, active)
             VALUES ($1, $2, true)
             RETURNING id;
@@ -147,6 +147,17 @@ class Addons {
         }
 
         return rowToAddon(response.rows[0]);
+    }
+
+    async getActiveAddons() : Promise<Addon[]> {
+        let response = await pool.query<AddonRow>(`
+            SELECT *
+            FROM addons
+            WHERE active = true
+            ORDER BY name, id;
+        `);
+
+        return response.rows.map(rowToAddon);
     }
 
     /**
@@ -233,7 +244,7 @@ class Addons {
     * @throws {NotFoundError} If the event is not found.
     */
     async getEventAddons(eventId : number) : Promise<EventAddon[]> {
-        if (!(await this.exists(eventId))) {
+        if (!(await events.exists(eventId))) {
             throw new NotFoundError("Event", eventId);
         }
 

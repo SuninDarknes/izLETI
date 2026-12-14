@@ -375,6 +375,20 @@ class Users {
         return this.hasRole(id, Role.Guide, client);
     }
 
+    async getGuides() : Promise<User[]> {
+        let response = await pool.query<UserRow>(`
+            SELECT DISTINCT u.*
+            FROM users u
+            JOIN userRole ur ON ur.userId = u.id
+            JOIN roles r ON r.id = ur.roleId
+            WHERE u.active = true
+            AND LOWER(r.name) = LOWER($1)
+            ORDER BY u.firstname, u.lastname, u.username;
+        `, [Role.Guide]);
+
+        return response.rows.map(rowToUser);
+    }
+
     // ======================================================================================================================
     // ================================================EVENT GUIDES==========================================================
     // ======================================================================================================================
