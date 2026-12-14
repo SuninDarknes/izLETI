@@ -29,7 +29,7 @@ export const requireLogin: RequestHandler = (req, res, next) => {
 export const requireAdmin: RequestHandler = async (req, res, next) => {
     const userId = req.session.user?.id;
     if (!userId) {
-        res.redirect("/auth/login");
+        res.redirect(`/auth/login?returnTo=${encodeURIComponent(req.originalUrl)}`);
         return;
     }
 

@@ -141,7 +141,7 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
 });
 
 router.get("/", (req: Request, res: Response) => {
-    res.redirect("/events");
+    res.render("trips");
 });
 
 router.get("/:id/events/:eventId/addons", async (req: Request, res: Response) => {
