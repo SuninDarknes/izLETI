@@ -1,0 +1,70 @@
+@startuml
+title UC-01: Prijava Google računom
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #212529
+skinparam sequence {
+    ParticipantBackgroundColor #E7F1FF
+    ParticipantBorderColor #0D6EFD
+    LifeLineBorderColor #6C757D
+    GroupBorderColor #0D6EFD
+}
+autonumber
+
+actor "Korisnik" as K
+participant "Preglednik\n(login.ejs + script.js)" as B
+participant "Google Identity\nServices" as G
+participant "auth.routes\nPOST /auth/google" as A
+participant "users.model" as U
+database "PostgreSQL" as DB
+
+K -> B : otvara /auth/login
+B -> G : učitava gsi/client,\nprikazuje gumb
+K -> G : odabire Google račun
+alt korisnik odustane (UC-01, 3a)
+    G --> B : nema vjerodajnice
+    B --> K : ostaje neprijavljen
+else prijava uspješna
+    G --> B : ID token (credential)
+    B -> A : POST {credential, returnTo}
+    A -> G : verifyIdToken(credential, GOOGLE_CLIENT_ID)
+    alt token nije valjan ili e-mail nije potvrđen
+        G --> A : greška / email_verified = false
+        A --> B : 401 + poruka
+        B --> K : prikaz greške
+    else token valjan
+        G --> A : payload (sub, email, ime, slika)
+        A -> U : getUserByGoogleId(sub)
+        U -> DB : SELECT users
+        alt korisnik postoji
+            DB --> U : redak korisnika
+            U --> A : User
+        else prva prijava (UC-01, 4a)
+            DB --> U : nema retka
+            U --> A : NotFoundError
+            A -> U : createUser(podaci, [Role.User])
+            U -> DB : BEGIN; INSERT users;\nINSERT userrole; COMMIT
+            alt e-mail već koristi drugi račun
+                DB --> U : 23505 (unique email)
+                U --> A : greška
+                A --> B : 409 "račun već postoji"
+                B --> K : prikaz greške
+            else upis uspješan
+                A -> U : getUserByGoogleId(sub)
+                U --> A : User
+            end
+        end
+        A -> U : editUser(ime, slika, locale)
+        U -> DB : UPDATE users
+        note over A, DB
+          Ako baza nije dostupna: 503,
+          ostale greške pri spremanju: 500.
+        end note
+        A -> A : session.regenerate(),\nsession.user = {id, email, ime}
+        A --> B : 200 {redirectUrl}\n+ kolačić sesije
+        B -> B : window.location = redirectUrl
+        B --> K : stranica s funkcijama\nnjegovih uloga
+    end
+end
+@enduml

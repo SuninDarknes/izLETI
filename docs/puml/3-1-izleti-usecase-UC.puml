@@ -29,12 +29,12 @@ left to right direction
 ' ---------- Primarni akteri (uloge) ----------
 actor "Korisnik\naplikacije" as Korisnik
 actor "User\n(A-01)" as User
-actor "Guide\n(A-06)" as Guide
 actor "Organiser\n(A-02)" as Organiser
 actor "Admin\n(A-03)" as Admin
 actor "Owner\n(A-04)" as Owner
 
 ' ---------- Sekundarni akteri (vanjski sustavi) ----------
+actor "Guide\n(A-06)" as Guide <<sekundarni akter>>
 actor "Google OAuth\n(A-05)" as Google <<sekundarni akter>>
 actor "Google Places API\n(A-07)" as Places <<sekundarni akter>>
 actor "Usluga za slanje\ne-pošte\n(A-08)" as Mail <<sekundarni akter>>
@@ -71,7 +71,6 @@ rectangle "izLETI" {
 
 ' ---------- Generalizacija aktera ----------
 Korisnik <|-- User
-Korisnik <|-- Guide
 Korisnik <|-- Organiser
 Korisnik <|-- Admin
 Korisnik <|-- Owner
@@ -86,8 +85,6 @@ User -- UC10
 User -- UC11
 User -- UC12
 
-Guide -- UC12
-Guide -- UC06
 
 Organiser -- UC06
 Organiser -- UC07
@@ -100,6 +97,9 @@ Owner -- UC09
 ' ---------- Asocijacije: sekundarni akteri ----------
 UC01 -- Google
 UC05 -- Places
+UC03 -- Guide
+UC06 -- Guide
+UC12 -- Guide
 UC07 -- Mail
 UC10 -- Maps
 UC11 -- Maps
@@ -113,5 +113,8 @@ UC05 .[norank].> UC055 : <<extend>>
 
 note bottom of Korisnik
   Jedan korisnik može imati više uloga (F-02).
+  Guide je korisnik s ulogom Guide; nema zasebnih
+  funkcija, nego ga organizator dodjeljuje događaju,
+  a korisnik bira i ocjenjuje.
 end note
 @enduml

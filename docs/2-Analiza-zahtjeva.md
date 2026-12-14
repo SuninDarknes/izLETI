@@ -52,10 +52,12 @@
 
 | ID | Opis | Prioritet | Izvor | Način provjere |
 | --- | --- | --- | --- | --- |
-| NF-02 | Sučelje treba biti responzivno na računalima, tabletima i mobilnim uređajima. | Srednji | Projektni zadatak | Pregled glavnih tijekova (pretraživanje, rezervacija, karta) na širini mobitela, tableta i računala. |
-| NF-03 | Aplikacija treba podržavati istovremeni rad više korisnika. | Srednji | Projektni zadatak | Ispitni scenarij: više istovremenih rezervacija zadnjih slobodnih mjesta ne smije premašiti kapacitet događaja. |
-
-Za responzivnost i istovremeni rad još nisu određene brojčane vrijednosti (npr. broj istovremenih korisnika).
+| NF-02 | Sučelje treba biti responzivno na računalima, tabletima i mobilnim uređajima. | Srednji | Projektni zadatak | Glavni tijekovi (pretraživanje, rezervacija, karta, digitalni vodič) ispravno se prikazuju na širinama 360 px, 768 px i 1366 px: nema vodoravnog pomicanja stranice, a sve kontrole su vidljive i dostupne. Provjera alatom za uređaje u pregledniku (DevTools). |
+| NF-03 | Aplikacija treba podržavati istovremeni rad više korisnika. | Srednji | Projektni zadatak | Ispitni scenarij: 20 istovremenih zahtjeva za rezervaciju zadnjih 5 slobodnih mjesta događaja. Zbroj osoba u spremljenim rezervacijama (stanja *Pending* i *Confirmed*) nikad ne prelazi kapacitet događaja; višak zahtjeva odbija se porukom o popunjenosti. |
+| NF-04 | Stranice se moraju učitavati dovoljno brzo za normalan rad. | Srednji | Dogovor tima | Uz 20 istovremenih korisnika i bazu s barem 1000 događaja, 95 % zahtjeva za popis događaja (`/events`) i detalje događaja vraća odgovor poslužitelja za manje od 1 s. Mjeri se alatom za opterećenje (npr. `autocannon`) na produkcijskom poslužitelju. |
+| NF-05 | Podaci i sesije korisnika moraju biti zaštićeni. | Visok | Dogovor tima | Sav promet ide preko HTTPS-a (HTTP se preusmjerava, 301). Kolačić sesije ima oznake `HttpOnly`, `Secure` i `SameSite=Lax`. Svaki zahtjev na zaštićenu rutu bez odgovarajuće uloge vraća 403 ili preusmjerenje na prijavu (provjera za svaku rutu iz tablice ruta). Svi SQL upiti su parametrizirani. |
+| NF-06 | Aplikacija mora biti dostupna i nakon pogreške ili neuspjele objave nove inačice. | Srednji | Dogovor tima | `/health` vraća 200 dok su aplikacija i baza dostupne. Nakon pada spremnik se sam ponovno pokreće za manje od 1 min. Neuspjela objava vraća prethodnu inačicu. Prije svake objave radi se sigurnosna kopija baze. |
+| NF-07 | Aplikacija mora raditi u uobičajenim preglednicima. | Nizak | Dogovor tima | Glavni tijekovi rade u posljednjim inačicama preglednika Chrome, Firefox, Edge i Safari (iOS) bez grešaka u konzoli. |
 
 ## 2.3 Dionici i akteri
 
@@ -66,7 +68,7 @@ Za responzivnost i istovremeni rad još nisu određene brojčane vrijednosti (np
 | A-03 | Admin - upravljanje korisničkim ulogama | F-03 |
 | A-04 | Owner - pregled i izvoz statistike | F-13, F-16 |
 | A-05 | Google OAuth - vanjski sustav za prijavu (sekundarni akter) | F-01 |
-| A-06 | Guide - pridodjeljuje se događaju, dobiva recenzije | F-19, F-20 |
+| A-06 | Guide - korisnik s ulogom Guide. Sekundarni akter: organizator ga dodjeljuje događaju (UC-06), korisnik ga bira pri rezervaciji (UC-03) i ocjenjuje nakon izleta (UC-12). Nema zasebnih funkcija u aplikaciji. | F-06, F-19, F-20 |
 | A-07 | Google Places API - vanjski sustav za pridruživanje slika lokaciji | F-21 |
 | A-08 | Usluga za slanje e-pošte | F-10 |
 | A-09 | Usluga za prikaz karte | F-17 |
@@ -83,11 +85,35 @@ Za responzivnost i istovremeni rad još nisu određene brojčane vrijednosti (np
 | AS-02 | Pretpostavka | Korisnik na izletu dopušta pristup lokaciji i ima mobilnu vezu. | Procjena tima | Ako geolokacija nije dopuštena, prikazati kartu i popis aktivnosti bez automatskog prepoznavanja blizine. |
 | AS-03 | Pretpostavka | Karta će koristiti OpenStreetMap i Leaflet. | Procjena tima | Nije konačno potvrđeno; potvrditi prije izrade F-14. |
 
-### Otvorena pitanja
+### Pravila statusa rezervacije
 
-- Pravila otkazivanja i prijelazi između statusa rezervacije.  
-- Format izvoza statistike (spominje se CSV).  
-- Način evidencije ostalih resursa organizatora i radijus za prepoznavanje blizine lokacije.
+Rezervacija u stanju *Pending* ili *Confirmed* zauzima mjesta na događaju i u odabranim dodatnim uslugama. Stanja *Rejected*, *Cancelled* i *Completed* ne zauzimaju mjesta.
+
+| Iz stanja | U stanje | Okidač | Tko | Posljedica |
+| --- | --- | --- | --- | --- |
+| — | *Pending* | Korisnik predaje rezervaciju (UC-03), uz dovoljno slobodnih mjesta | User | Zauzimaju se mjesta; ako su popunjena sva mjesta, događaj prelazi u *Full*. |
+| *Pending* | *Confirmed* | Organizator potvrđuje rezervaciju (UC-07) | Organiser | Korisniku se šalje potvrda e-poštom (F-10). |
+| *Pending* | *Rejected* | Organizator odbija rezervaciju (UC-07) | Organiser | Mjesta se oslobađaju; popunjeni događaj vraća se u *Scheduled*. |
+| *Pending*, *Confirmed* | *Cancelled* | Korisnik otkazuje najkasnije 24 sata prije početka događaja (UC-04) | User | Mjesta se oslobađaju; popunjeni događaj vraća se u *Scheduled*. |
+| *Pending*, *Confirmed* | *Cancelled* | Organizator otkazuje događaj | Organiser | Sve aktivne rezervacije događaja prelaze u *Cancelled*. |
+| *Confirmed* | *Completed* | Događaj je završio | Sustav | Korisnik može ocijeniti izlet i vodiča (UC-12). |
+| *Pending* | *Rejected* | Događaj je počeo, a rezervacija nije potvrđena | Sustav | Rezervacija se više ne može potvrditi. |
+
+*Rejected*, *Cancelled* i *Completed* su završna stanja. Manje od 24 sata prije početka korisnik ne može otkazati rezervaciju, nego se mora javiti organizatoru.
+
+![Dijagram stanja rezervacije](./assets/diagrams/2-4-izleti-reservation-SM.svg)
+
+**Slika 2.1. Dijagram stanja rezervacije**  
+**PlantUML izvor:** [izvor](./puml/2-4-izleti-reservation-SM.puml)
+
+### Riješena pitanja
+
+| Pitanje | Odluka |
+| --- | --- |
+| Pravila otkazivanja i prijelazi između statusa rezervacije | Definirani u tablici iznad. |
+| Format izvoza statistike | CSV (F-16), implementirano u `/dashboard/export`. |
+| Radijus za prepoznavanje blizine aktivnosti (F-17) | 50 m od koordinata aktivnosti. |
+| Evidencija ostalih resursa organizatora | Izvan opsega: aplikacija vodi samo vodiče i dodatne usluge s kapacitetom. |
 
 ## 2.5 Značajne promjene zahtjeva
 
@@ -95,9 +121,11 @@ Za responzivnost i istovremeni rad još nisu određene brojčane vrijednosti (np
 | --- | --- | --- | --- |
 | 2.11.2026. | F-15, F-16, F-17 | Dodani zahtjevi iz projektnog zadatka koji su bili navedeni samo kao otvorena pitanja (kapacitet, izvoz statistike, GPS digitalni vodič). | Projektni zadatak |
 | 2.11.2026. | Svi | Dodani prioriteti, izvori i kriteriji prihvaćanja. | Predložak dokumentacije kolegija |
-| 18.11.2026. | NF-01 | Uklonjen NF-01 jer je uspostavljeno da je ekvivalentan F-02. | 
-| 18.11.2026. | F-18, F-19, F-20 | Dodani funkcijski zahtjevi vezani za recenzije izleta i vodiča. |
-| 18.11.2026. | F-21 | Dodani funkcijski zahtjev za dobavljanje slika uz pomoć Google Places API-ja.
+| 18.11.2026. | NF-01 | Uklonjen NF-01 jer je uspostavljeno da je ekvivalentan F-02. | Dogovor tima |
+| 18.11.2026. | F-18, F-19, F-20 | Dodani funkcijski zahtjevi vezani za recenzije izleta i vodiča. | Dogovor tima |
+| 18.11.2026. | F-21 | Dodan funkcijski zahtjev za dobavljanje slika uz pomoć Google Places API-ja. | Dogovor tima |
+| 14.12.2026. | NF-02 – NF-07 | Nefunkcijskim zahtjevima dodane mjerljive vrijednosti; dodani NF-04 (performanse), NF-05 (sigurnost), NF-06 (dostupnost) i NF-07 (preglednici). | Povratna informacija nastavnika |
+| 14.12.2026. | F-11, F-12, F-17 | Zatvorena otvorena pitanja: pravila i prijelazi statusa rezervacije, rok otkazivanja, radijus blizine. | Povratna informacija nastavnika |
 
 ## 2.6 Sljedivost zahtjeva
 
@@ -122,7 +150,7 @@ Za responzivnost i istovremeni rad još nisu određene brojčane vrijednosti (np
 | F-17 | UC-11 | *na čekanju* (digitalni vodič) | Nije implementirano | *na čekanju* |
 | F-18 | UC-12 | `reservations.routes.ts` (`/reservations/:id/rate-event`)| Nije implementirano | *na čekanju* |
 | F-19 | UC-12 | `reservations.routes.ts` (`/reservations/:id/rate-guide`)| Nije implementirano | *na čekanju* |
-| F-20 | UC-03 | `events.routes.ts` (`/events/:id/reserve`) | Nije implementirano | *na čekanju* |
+| F-20 | UC-03, UC-06 | `events.routes.ts` (`/events/:id/reserve`) | Nije implementirano | *na čekanju* |
 | F-21 | UC-05 | `activities.routes.ts` | Nije implementirano | *na čekanju* |
 
 ## 2.7 Pregled zahtjeva

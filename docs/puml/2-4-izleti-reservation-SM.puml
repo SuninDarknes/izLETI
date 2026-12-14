@@ -1,0 +1,35 @@
+@startuml
+title Životni ciklus rezervacije (Reservation)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #212529
+skinparam state {
+    BackgroundColor #E7F1FF
+    BorderColor #0D6EFD
+    FontColor #212529
+}
+
+state "Pending\n(čeka potvrdu)" as Pending
+Pending : zauzima mjesta
+state "Confirmed\n(potvrđena)" as Confirmed
+Confirmed : zauzima mjesta
+state "Rejected\n(odbijena)" as Rejected
+state "Cancelled\n(otkazana)" as Cancelled
+state "Completed\n(završena)" as Completed
+Completed : korisnik može ocijeniti\nizlet i vodiča
+
+[*] --> Pending : korisnik predaje rezervaciju\n[dovoljno slobodnih mjesta]
+Pending --> Confirmed : organizator potvrđuje /\nšalje se e-pošta
+Pending --> Rejected : organizator odbija
+Pending --> Rejected : [događaj je počeo]
+Pending --> Cancelled : korisnik otkazuje\n[> 24 h do početka]
+Confirmed --> Cancelled : korisnik otkazuje\n[> 24 h do početka]
+Pending --> Cancelled : organizator otkazuje događaj
+Confirmed --> Cancelled : organizator otkazuje događaj
+Confirmed --> Completed : [događaj je završio]
+
+Rejected --> [*]
+Cancelled --> [*]
+Completed --> [*]
+@enduml

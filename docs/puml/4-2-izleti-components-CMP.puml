@@ -1,0 +1,118 @@
+@startuml
+title Sustav izLETI – dijagram komponenata
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #212529
+skinparam componentStyle uml2
+skinparam component {
+    BackgroundColor #E7F1FF
+    BorderColor #0D6EFD
+    FontColor #212529
+}
+skinparam package {
+    BorderColor #0D6EFD
+}
+skinparam database {
+    BackgroundColor #FFF3CD
+    BorderColor #997404
+}
+
+rectangle "Sustav izLETI" {
+
+    package "Web-preglednik" {
+        component "HTML stranice\n(EJS → HTML, Bootstrap)" as Pages
+        component "Klijentske skripte\n(public/scripts, public/js)" as ClientJS
+    }
+
+    package "Poslužiteljska aplikacija (Node.js, Express)" {
+        component "server.ts\n(sesije, statičke datoteke,\n/health, registracija ruta)" as Server
+        component "Autorizacija\n(middleware/authorization)" as Authz
+
+        package "Rute (routes/)" {
+            component "auth\n/auth" as RAuth
+            component "home\n/" as RHome
+            component "activities\n/activities" as RAct
+            component "trips\n/trips" as RTrips
+            component "events\n/events" as REvents
+            component "reservations\n/reservations\n(u izradi)" as RRes
+            component "dashboard\n/dashboard" as RDash
+            component "admin\n/admin" as RAdmin
+        }
+
+        component "Prikazi\n(views/*.ejs)" as Views
+
+        package "Modeli (model/)" {
+            component "users" as MUsers
+            component "activities" as MAct
+            component "trips" as MTrips
+            component "events" as MEvents
+            component "addons" as MAddons
+            component "reservations" as MRes
+            component "statistics" as MStats
+        }
+
+        component "Pristup bazi\n(connect.ts, pg Pool)" as Db
+    }
+
+    database "PostgreSQL\n(schema.sql)" as PG
+}
+
+cloud "Google Identity Services" as Google
+cloud "jsDelivr CDN\n(Bootstrap, Bootstrap Icons,\nChart.js)" as CDN
+
+Pages -down-> Server : HTTP(S): GET stranice,\nPOST obrasci
+ClientJS -down-> RAuth : POST /auth/google (ID token),\nGET /auth/me
+ClientJS -right-> Google : prijava, dohvat ID tokena
+Pages -right-> CDN : CSS, JS, ikone
+
+Server --> RAuth
+Server --> RHome
+Server --> RAct
+Server --> RTrips
+Server --> REvents
+Server --> RRes
+Server --> RDash
+Server --> RAdmin
+
+Server ..> Authz : requireLogin / Organizer /\nOwner / Admin
+Authz --> MUsers : provjera uloga
+
+RAuth --> Google : verifyIdToken\n(google-auth-library)
+RAuth --> MUsers
+RAdmin --> MUsers
+RHome --> MUsers
+RHome --> MStats
+RAct --> MAct
+RAct --> MUsers
+RTrips --> MTrips
+RTrips --> MAct
+RTrips --> MEvents
+RTrips --> MAddons
+REvents --> MEvents
+REvents --> MTrips
+REvents --> MAddons
+REvents --> MUsers
+RDash --> MStats
+
+RAuth ..> Views : render
+RHome ..> Views : render
+RAct ..> Views : render
+RTrips ..> Views : render
+REvents ..> Views : render
+RRes ..> Views : render
+RDash ..> Views : render
+RAdmin ..> Views : render
+
+MRes --> MEvents : stanje i kapacitet
+MRes --> MAddons
+
+MUsers --> Db
+MAct --> Db
+MTrips --> Db
+MEvents --> Db
+MAddons --> Db
+MRes --> Db
+MStats --> Db
+Db --> PG : SQL (TCP 5432)
+@enduml

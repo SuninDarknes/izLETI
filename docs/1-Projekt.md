@@ -26,7 +26,7 @@ Korisnik može imati više uloga.
 | Organiser | Dodaje aktivnosti, izlete i događaje, određuje kapacitete, dodjeljuje vodiča te potvrđuje ili odbija rezervacije. |
 | Admin | Pretražuje korisnike i dodjeljuje im ili oduzima uloge. |
 | Owner | Pregledava statistiku rezervacija, popunjenosti, prihoda i popularnosti aktivnosti i dodatnih usluga te je izvozi. |
-| Guide | Dodjeljuje se događaju; njegove zasebne mogućnosti u aplikaciji još nisu određene. |
+| Guide | Vodi grupu na događaju. Nema zasebnih funkcija u aplikaciji: organizator ga dodjeljuje događaju, korisnici ga biraju pri rezervaciji prema jeziku i ocjeni te ga ocjenjuju nakon izleta. |
 
 ## 1.3 Granice projekta
 
@@ -45,12 +45,12 @@ Korisnik može imati više uloga.
 - Ocjenjivanje vodiča.
 - Ocjenjivanje izleta.
 
-**Još nije određeno ili je odgođeno:**
+**Isključeno:**
 
-- Pravila otkazivanja i točan tijek promjene statusa rezervacije.
-- Zasebne mogućnosti vodiča u aplikaciji.
-- Točan format izvoza statistike.
-- Način vođenja evidencije ostalih resursa organizatora (osim vodiča i dodatnih usluga).
+- Zasebne funkcije za vodiče (npr. vodičev pregled vlastitih termina).
+- Evidencija ostalih resursa organizatora (osim vodiča i dodatnih usluga).
+
+Pravila otkazivanja i prijelazi statusa rezervacije definirani su u [2.4](./2-Analiza-zahtjeva.md#pravila-statusa-rezervacije), a statistika se izvozi u CSV.
 
 **Vanjske ovisnosti:**
 

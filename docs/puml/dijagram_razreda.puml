@@ -1,90 +1,130 @@
 @startuml
-title Dijagram razreda – model podataka
+title Dijagram razreda – rezervacija događaja (rute, modeli, domenski tipovi)
 
 skinparam classAttributeIconSize 0
 skinparam shadowing false
+skinparam defaultFontName Arial
 skinparam packageStyle rectangle
-skinparam nodesep 50
-skinparam ranksep 60
+skinparam nodesep 40
+skinparam ranksep 50
+skinparam class {
+    BackgroundColor #E7F1FF
+    BorderColor #0D6EFD
+}
 hide empty members
 
-' ======================================================================
-' KORISNICI
-' ======================================================================
-  class User {
-    +id : number
-    +email : string
-    +googleId : string
-    +phone : string | null
-    +username : string
-    +firstName : string | null
-    +lastName : string | null
-    +picture : string | null
-    +locale : string | null
-    +emailVerified : boolean
-    +createdAt : Date
+package "routes" {
+  class EventsRouter <<Express Router>> {
+    +GET /events(filter, page, sort)
+    +GET /events/add()
+    +POST /events/add(obrazac)
+    +GET /events/:id()
+    .. odgovornost ..
+    čita i provjerava ulaz obrasca,
+    poziva modele, bira EJS prikaz;
+    ne sadrži SQL
+  }
+}
+
+package "middleware" {
+  class Authorization <<modul>> {
+    +requireLogin(req, res, next)
+    +requireOrganizer(req, res, next)
+    +requireOwner(req, res, next)
+    +requireAdmin(req, res, next)
+    +safeReturnTo(value) : string
+    .. odgovornost ..
+    provjera prijave i uloga na
+    poslužitelju prije rute (F-02)
+  }
+}
+
+package "model" {
+  class Events <<model>> {
+    +createEvent(event : NewEvent, tripId, addons : NewEventAddon[], guideIds : number[]) : number
+    +getEvent(id) : Event
+    +getFilteredEvents(filter : EventFilter, page, pageSize, sort) : TripEvents[]
+    +editEvent(event : EditEvent) : void
+    +getEventState(eventId) : EventState
+    +setEventState(eventId, state : EventState) : void
+    +getRemainingEventCapacity(eventId) : number
+    .. odgovornost ..
+    događaji, njihovo stanje i kapacitet;
+    događaj, dodatke i vodiče sprema u
+    jednoj transakciji
   }
 
-  enum Role {
-    user
-    admin
-    organizer
-    owner
-    guide
+  class Reservations <<model>> {
+    +createReservation(r : NewReservation, userId, eventId, guideId, addons : NewReservationAddon[]) : number
+    +getReservation(id) : Reservation
+    +editReservation(id, numPeople, guideId, state : ReservationState, addons?) : void
+    .. odgovornost ..
+    rezervacija u transakciji: provjerava stanje
+    događaja (Scheduled), vodiča i slobodna mjesta,
+    pri popunjavanju postavlja događaj u Full (F-15)
   }
 
-  class Language {
-    +id : number
-    +name : string
+  class Addons <<model>> {
+    +addEventAddon(eventId, addon : NewEventAddon) : void
+    +getEventAddons(eventId) : EventAddon[]
+    +addReservationAddon(reservationId, addon : NewReservationAddon) : void
+    +getRemainingAddonCapacity(eventAddonId) : number
+    .. odgovornost ..
+    globalni dodatci i njihova dodjela
+    događaju i rezervaciji (ADR-02)
   }
 
-' ======================================================================
-' IZLETI I AKTIVNOSTI
-' ======================================================================
-  class Trip {
-    +id : number
-    +name : string
-    +description : string
-    +durationMinutes : number
-    +meetingPointLatitude : number
-    +meetingPointLongitude : number
-    +maxParticipants : number
-    +basePrice : number
-    +createdAt : Date
+  class Users <<model>> {
+    +createUser(user : NewUser, roles : Role[]) : number
+    +getUserByGoogleId(googleId) : User
+    +addRole(userId, role : Role) : void
+    +removeRole(userId, role : Role) : void
+    +isOrganizer(id) : boolean
+    +isOwner(id) : boolean
+    +isAdmin(id) : boolean
+    +eventGuideExists(eventGuideId, eventId) : boolean
+    +getEventGuides(eventId) : User[]
+    .. odgovornost ..
+    korisnici, uloge i vodiči događaja
   }
 
-  class TripTag {
-    +id : number
-    +name : string
+  class Trips <<model>> {
+    +createTrip(trip : NewTrip, activities : TripActivityInput[], tagIds) : number
+    +getTrip(id) : Trip
+    +getActiveTripOptions() : TripOption[]
+    .. odgovornost ..
+    izleti kao uređeni niz aktivnosti (ADR-01)
   }
 
-  class Activity {
-    +id : number
-    +name : string
-    +description : string
-    +locationName : string
-    +latitude : number
-    +longitude : number
-    +durationMinutes : number | null
+  class Statistics <<model>> {
+    +getStatistics(range : DateRange, limit, groupBy?) : Statistics
+    +exportReservations(range : DateRange, options, delimiter) : string
+    .. odgovornost ..
+    izračun statistike i CSV izvoz
+    za vlasnika (F-13, F-16)
   }
+}
 
-  class ActivityCategory {
-    +id : number
-    +name : string
-  }
-
-  class TripActivity {
-    +sequenceOrder : number
-  }
-
-' ======================================================================
-' DOGAĐAJI
-' ======================================================================
-  class Event {
+package "domenski tipovi" {
+  class Event <<type>> {
     +id : number
     +startDateTime : Date
     +capacity : number
     +state : EventState
+    +trip : Trip
+    +availableAddons : EventAddon[]
+    +availableGuides : User[]
+  }
+
+  class Reservation <<type>> {
+    +id : number
+    +numPeople : number
+    +createdAt : Date
+    +state : ReservationState
+    +user : User
+    +event : Event
+    +guide : User
+    +chosenAddons : ReservationAddon[]
   }
 
   enum EventState {
@@ -95,92 +135,51 @@ hide empty members
     completed
   }
 
-  class EventGuide {
-    +id : number
-  }
-
-  class Addon {
-    +id : number
-    +name : string
-    +defaultPrice : number
-  }
-
-  class EventAddon {
-    +id : number
-    +description : string
-    +price : number
-    +capacity : number
-  }
-
-' ======================================================================
-' REZERVACIJE
-' ======================================================================
-  class Reservation {
-    +id : number
-    +numPeople : number
-    +createdAt : Date
-    +state : ReservationState
-  }
-
   enum ReservationState {
     pending
+    confirmed
     rejected
-    accepted
+    cancelled
     completed
   }
+}
 
-  class ReservationAddon {
-    +quantity : number
-  }
+package "errors" {
+  class NotFoundError
+  class StateError
+  class CapacityError
+}
 
-  class GuideRating {
-    +id : number
-    +rating : number
-    +comment : string | null
-    +createdAt : Date
-  }
+class "connect.ts : pg.Pool" as Pool <<modul>> {
+  +query(sql, params)
+  +connect() : PoolClient
+}
 
-  class TripRating {
-    +id : number
-    +rating : number
-    +comment : string | null
-    +createdAt : Date
-  }
+EventsRouter ..> Authorization : requireOrganizer
+EventsRouter --> Events
+EventsRouter --> Trips
+EventsRouter --> Addons
+EventsRouter --> Users
 
-' ======================================================================
-' VEZE – korisnici
-' ======================================================================
-User --> "*" Role : uloge
-User "*" -- "*" Language : jezici vodiča
+Reservations --> Events : getEventState,\ngetRemainingEventCapacity,\nsetEventState
+Reservations --> Users : eventGuideExists
+Reservations --> Addons : addReservationAddon
+Authorization --> Users : is*()
 
-' ======================================================================
-' VEZE – izleti i aktivnosti
-' ======================================================================
-Trip "*" -- "*" TripTag : tagovi
-Trip "*" -- "*" Activity : aktivnosti
-(Trip, Activity) .. TripActivity
-Activity "*" --> "1" ActivityCategory : kategorija
+Events ..> Event : <<create>>
+Reservations ..> Reservation : <<create>>
+Event --> EventState
+Reservation --> ReservationState
+Reservation --> Event
 
-' ======================================================================
-' VEZE – događaji
-' ======================================================================
-Event "*" --> "1" Trip : izlet
-Event ..> EventState
-Event "1" *-- "*" EventAddon : dostupni dodatci
-EventAddon "*" --> "1" Addon : dodatak
-Event "1" -- "*" EventGuide : vodiči
-EventGuide "*" --> "1" User : vodič
+Reservations ..> StateError : <<throws>>
+Reservations ..> CapacityError : <<throws>>
+Events ..> NotFoundError : <<throws>>
 
-' ======================================================================
-' VEZE – rezervacije
-' ======================================================================
-Reservation "*" --> "1" User : korisnik
-Reservation "*" --> "1" Event : događaj
-Reservation "*" --> "1" EventGuide : vodič
-Reservation ..> ReservationState
-Reservation "1" *-- "*" ReservationAddon : odabrani dodatci
-ReservationAddon "*" --> "1" EventAddon
-Reservation "1" -- "0..1" GuideRating : ocjena vodiča
-Reservation "1" -- "0..1" TripRating : ocjena izleta
-
+Events --> Pool
+Reservations --> Pool
+Addons --> Pool
+Users --> Pool
+Trips --> Pool
+Statistics --> Pool
 @enduml

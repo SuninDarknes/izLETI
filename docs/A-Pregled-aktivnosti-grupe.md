@@ -75,13 +75,17 @@ Sastavljeno na temelju povijesti commitova (naredba `git log --pretty=format:"%a
 
 ## A.4 Pregled promjena u repozitoriju
 
-**Prikaz aktivnosti repozitorija:** [LINK NA LIVE VERZIJU](https://github.com/SuninDarknes/izLETI/graphs/contributors?all=1)
- ![Contributors](./assets/images/contributors_18112026.png)
+**Prikaz aktivnosti repozitorija:** GitHubov prikaz [Contributors](https://github.com/SuninDarknes/izLETI/graphs/contributors?all=1) za repozitorij `SuninDarknes/izLETI`, grana `main`. Snimka je napravljena 14. 12. 2026. i obuhvaća razdoblje od 11. 10. do 13. 12. 2026. GitHub broji commitove po tjednu i ne uključuje merge commitove.
 
+![Contributors](./assets/images/contributors_14122026.png)
 
-Graf loše prikazuje ili ne prikazuje slijedeće stavke:
-- Jakov Biškup (MrMirror01) je dodavao predloške za dokumentaciju zbog čega ima prevelik broj dodanih linija; također radi puno malih commitova umijesto manje većih
-- Florijan Gotal (SuninDarkness) radio je na postavljanju stranice te većina tog posla nije vidljiva na GitHub repozitoriju
+**Slika A.1. Commitovi na grani `main` po tjednima i po članu (11. 10. – 13. 12. 2026.)**
+
+Graf pokazuje kada su commitovi napravljeni i tko ih je napravio. Ne mjeri kvalitetu ni opseg rada i iz njega se ne može izvesti broj sati. Vidljiva su dva razdoblja jačeg rada: tjedan 16. 11. (predaja prve inačice) i tjedan 7. 12. (druga inačica). U tjednima 23. 11. i 30. 11. nema commitova.
+
+Graf ne prikazuje dobro ili uopće ne prikazuje sljedeće:
+- Jakov Biškup (MrMirror01) je dodavao predloške za dokumentaciju zbog čega ima prevelik broj dodanih linija; također radi puno malih commitova umjesto manje većih
+- Florijan Gotal (SuninDarknes) radio je na postavljanju stranice te većina tog posla nije vidljiva na GitHub repozitoriju
 - Erik Mikšič zabunom je koristio dva accounta za pristup repozitoriju pa je statistika podijeljena
 - Jana Furdi radila je na dizajnu stranice što nije vidljivo iz broja commitova i promijenjenih linija koda
 - Luka Čubek bio je zadužen za ispitivanje i planiranje što nije direktno vidljivo iz statistika; također, iz nepoznatog razloga neki njegovi commitovi se ne prikazuju (npr. commit `105bd1b`)

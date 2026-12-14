@@ -1,0 +1,42 @@
+@startuml
+title Životni ciklus događaja (Event)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #212529
+skinparam state {
+    BackgroundColor #E7F1FF
+    BorderColor #0D6EFD
+    FontColor #212529
+}
+
+state "Hidden\n(skriven)" as Hidden
+Hidden : nije vidljiv korisnicima
+state "Scheduled\n(planiran)" as Scheduled
+Scheduled : vidljiv u /events dok termin\nnije počeo; može se rezervirati
+state "Full\n(popunjen)" as Full
+Full : nije u popisu /events,\nrezervacije nisu moguće
+state "Cancelled\n(otkazan)" as Cancelled
+state "Completed\n(održan)" as Completed
+
+[*] --> Scheduled : organizator sprema događaj\n(POST /events/add)
+[*] -[dashed]-> Hidden : organizator sprema\nskriveni događaj
+
+Scheduled --> Full : rezervacija\n[preostala mjesta = broj osoba]
+Hidden -[dashed]-> Scheduled : organizator objavljuje
+Scheduled -[dashed]-> Hidden : organizator skriva
+Full -[dashed]-> Scheduled : otkazana / odbijena rezervacija\n[oslobođena mjesta]
+Scheduled -[dashed]-> Cancelled : organizator otkazuje
+Full -[dashed]-> Cancelled : organizator otkazuje
+Hidden -[dashed]-> Cancelled : organizator otkazuje
+Scheduled -[dashed]-> Completed : [termin je prošao]
+Full -[dashed]-> Completed : [termin je prošao]
+
+Cancelled --> [*]
+Completed --> [*]
+
+legend right
+  puna linija: implementirano
+  isprekidana linija: oblikovano, još nije implementirano
+endlegend
+@enduml
