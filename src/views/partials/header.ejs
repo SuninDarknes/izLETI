@@ -13,16 +13,21 @@
     
     <div class="collapse navbar-collapse" id="menu">
       <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link" href="/">Početna</a></li>
         <li class="nav-item"><a class="nav-link" href="/events">Događaji</a></li>
-        <li class="nav-item"><a class="nav-link" href="/activities">Aktivnosti</a></li>
-        <li class="nav-item"><a class="nav-link" href="/reservations">Rezervacije</a></li>
+        <li class="nav-item"><a class="nav-link" href="/reservations">Moje rezervacije</a></li>
+        <% if (isOrganizer) { %>
+          <li class="nav-item"><a class="nav-link" href="/trips">Izleti</a></li>
+          <li class="nav-item"><a class="nav-link" href="/activities">Aktivnosti</a></li>
+        <% } %>
+        <% if (isOwner) { %>
+          <li class="nav-item"><a class="nav-link" href="/dashboard">Statistika</a></li>
+        <% } %>
         <% if (isAdmin) { %>
           <li class="nav-item"><a class="nav-link" href="/admin">Admin</a></li>
         <% } %>
       </ul>
       <a id="logout-button" class="nav-link fs-4" href="#" aria-label="Korisnički račun">
-        <% if (user && user.picture) { %>
+        <% if (user?.picture) { %>
           <img class="rounded-circle align-middle" src="<%= user.picture %>" width="32" height="32">
         <% } else { %>
           <i class="bi bi-person-square"></i>

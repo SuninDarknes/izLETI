@@ -3,13 +3,15 @@ import path from "node:path";
 import session from "express-session";
 import { checkDb } from "./connect.js";
 import { users } from "./model/users.model";
-import { requireLogin } from "./middleware/authorization";
 import authRouter from "./routes/auth.routes";
 import homeRouter from "./routes/home.routes";
 import activitiesRouter from "./routes/activities.routes.js";
 import eventsRouter from "./routes/events.routes";
 import reservationsRouter from "./routes/reservations.routes";
 import tripsRouter from "./routes/trips.routes";
+import dashboardRouter from "./routes/dashboard.routes"
+import adminRouter from "./routes/admin.routes"
+import { requireAdmin, requireLogin, requireOrganizer, requireOwner } from "./middleware/authorization.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -54,6 +56,8 @@ app.get("/health", async (req: Request, res: Response) => {
 app.use(async (req: Request, res: Response, next) => {
     const userId = req.session.user?.id;
     res.locals.isAdmin = false;
+    res.locals.isOwner = false;
+    res.locals.isOrganizer = false;
 
     if (!userId) {
         next();
@@ -61,7 +65,14 @@ app.use(async (req: Request, res: Response, next) => {
     }
 
     try {
-        res.locals.isAdmin = await users.isAdmin(Number(userId));
+        const [isAdmin, isOwner, isOrganizer] = await Promise.all([
+            users.isAdmin(Number(userId)),
+            users.isOwner(Number(userId)),
+            users.isOrganizer(Number(userId))
+        ]);
+        res.locals.isAdmin = isAdmin;
+        res.locals.isOwner = isOwner;
+        res.locals.isOrganizer = isOrganizer
         next();
     } catch (error) {
         console.error("Could not verify admin access for page navigation:", error);
@@ -70,10 +81,12 @@ app.use(async (req: Request, res: Response, next) => {
 });
 
 app.use("/", homeRouter);
-app.use("/activities", activitiesRouter);
 app.use("/events", eventsRouter);
-app.use("/reservations", reservationsRouter);
-app.use("/trips", tripsRouter);
+app.use("/reservations", requireLogin, reservationsRouter);
+app.use("/activities", requireOrganizer, activitiesRouter);
+app.use("/trips", requireOrganizer, tripsRouter);
+app.use("/dashboard", requireOwner, dashboardRouter)
+app.use("/admin", requireAdmin, adminRouter)
 
 const PORT = Number(process.env.PORT ?? 8080);
 app.listen(PORT, () => {
