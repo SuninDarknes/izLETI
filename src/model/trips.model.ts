@@ -184,8 +184,8 @@ class Trips {
      * @returns The requested trip with its activities and tags.
      * @throws {NotFoundError} If no active trip with the specified ID exists.
      */
-    async getTrip(id: number): Promise<Trip> {
-        const tripResponse = await pool.query<TripRow>(`
+    async getTrip(id: number, client : Pool | PoolClient = pool): Promise<Trip> {
+        const tripResponse = await client.query<TripRow>(`
             SELECT *
             FROM Trips
             WHERE id = $1
@@ -198,8 +198,8 @@ class Trips {
 
         // Retrieve activities and tags concurrently.
         let [tripActivities, tripTags] = await Promise.all([
-            activities.getTripActivities(id),
-            this.getTripTags(id)
+            activities.getTripActivities(id, client),
+            this.getTripTags(id, client)
         ]);
 
         // Convert the database row and attach its related data.
@@ -387,8 +387,8 @@ class Trips {
      * Inactive trips and tags are excluded.
      * @returns Array of tags assigned to the trip.
      */
-    async getTripTags(tripId : number) : Promise<Tag[]> {
-        let response = await pool.query<Tag>(`
+    async getTripTags(tripId : number, client : Pool | PoolClient = pool) : Promise<Tag[]> {
+        let response = await client.query<Tag>(`
             SELECT tags.id, tags.name
             FROM trips t
             JOIN tripTag tt ON tt.tripId = t.id

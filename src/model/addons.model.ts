@@ -243,12 +243,12 @@ class Addons {
     * @returns Array of active event addons, or an empty array if the event has no active addons.
     * @throws {NotFoundError} If the event is not found.
     */
-    async getEventAddons(eventId : number) : Promise<EventAddon[]> {
-        if (!(await events.exists(eventId))) {
+    async getEventAddons(eventId : number, client : Pool | PoolClient = pool) : Promise<EventAddon[]> {
+        if (!(await events.exists(eventId, client))) {
             throw new NotFoundError("Event", eventId);
         }
 
-        let response = await pool.query<EventAddonRow>(`
+        let response = await client.query<EventAddonRow>(`
             SELECT
                 ea.id,
                 ea.addonId,
@@ -313,12 +313,12 @@ class Addons {
         }
     }
 
-    async getReservationAddons(reservationId : number) : Promise<ReservationAddon[]> {
+    async getReservationAddons(reservationId : number, client : Pool | PoolClient = pool) : Promise<ReservationAddon[]> {
         if (!(await reservations.exists(reservationId))) {
             throw new NotFoundError("Reservation", reservationId);
         }
 
-        let response = await pool.query<ReservationAddonRow>(`
+        let response = await client.query<ReservationAddonRow>(`
             SELECT
                 ra.id,
                 ra.quantity

@@ -13,17 +13,14 @@ export enum ReservationState {
     Completed = "completed" // when the event is completed, user can rate the trip and guide
 }
 
-export type NewReservation = {
-    numPeople : number,
-    state : ReservationState
-}
-
-export type Reservation = NewReservation & {
+export type Reservation = {
     id : number,
+    numPeople : number,
     createdAt : Date,
     user : User,
     event : Event,
     guide : User,
+    state : ReservationState,
     chosenAddons : ReservationAddon[]
 }
 
@@ -36,6 +33,8 @@ type ReservationRow = {
     state : string,
     guideid : number
 }
+
+const capacityAffectingStates = [ReservationState.Pending, ReservationState.Confirmed];
 
 function rowToReservation(row : ReservationRow, user : User, event : Event, guide : User, chosenAddons : ReservationAddon[]) : Reservation {
     return {
@@ -64,7 +63,7 @@ class Reservations {
     }
 
     async createReservation(
-        reservation : NewReservation,
+        numPeople : number,
         userId : number,
         eventId : number,
         chosenEventGuideId : number,
@@ -73,6 +72,9 @@ class Reservations {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+
+            // we reserve the event for updating to avoid race condition
+            await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [eventId]);
 
             if (!(await users.exists(userId, client))) {
                 throw new NotFoundError("User", userId);
@@ -86,11 +88,11 @@ class Reservations {
             }
 
             let remainingCapacity = await events.getRemainingEventCapacity(eventId, client);
-            if (remainingCapacity < reservation.numPeople){
-                throw new CapacityError("Event", remainingCapacity, reservation.numPeople);
+            if (remainingCapacity < numPeople){
+                throw new CapacityError("Event", remainingCapacity, numPeople);
             }
-            else if (remainingCapacity === reservation.numPeople) {
-                events.setEventState(eventId, EventState.Full);
+            else if (remainingCapacity === numPeople && eventState === EventState.Scheduled) {
+                await events.setEventState(eventId, EventState.Full, client);
             }
 
             let response = await client.query<{id : number}>(`
@@ -100,10 +102,10 @@ class Reservations {
                     $5)
                 RETURNING id`,
                 [
-                    reservation.numPeople,
+                    numPeople,
                     userId,
                     eventId,
-                    reservation.state,
+                    ReservationState.Pending,
                     chosenEventGuideId
                 ]);
             
@@ -142,10 +144,10 @@ class Reservations {
         let row = response.rows[0];
 
         let [user, event, guide, chosenAddons] = await Promise.all([
-            users.getUser(row.userid),
-            events.getEvent(row.eventid),
-            users.getUser(row.guideid),
-            addons.getReservationAddons(row.id)
+            users.getUser(row.userid, client),
+            events.getEvent(row.eventid, client),
+            users.getUser(row.guideid, client),
+            addons.getReservationAddons(row.id, client)
         ]);
 
         return rowToReservation(row, user, event, guide, chosenAddons);
@@ -155,37 +157,47 @@ class Reservations {
         reservationId : number,
         numPeople : number,
         chosenEventGuideId : number,
-        state : ReservationState,
         chosenAddons? : NewReservationAddon[]
     ) : Promise<void> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
 
-            let eventId = (await this.getReservation(reservationId, client)).event.id;
+            let currentReservation = await this.getReservation(reservationId, client);
+            let eventId = currentReservation.event.id;
+
+            // we reserve the event for updating to avoid race condition
+            await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [eventId]);
 
             if (!(await users.eventGuideExists(chosenEventGuideId, eventId, client))) {
                 throw new NotFoundError("EventGuide", chosenEventGuideId);
+            }
+
+            if (capacityAffectingStates.find((s) => s === currentReservation.state)) {
+                let remainingCapacity = (await events.getRemainingEventCapacity(eventId, client)) + currentReservation.numPeople;
+                if (remainingCapacity < numPeople){
+                    throw new CapacityError("Event", remainingCapacity, numPeople);
+                }
+                else if (remainingCapacity === numPeople && currentReservation.event.state === EventState.Scheduled) {
+                    await events.setEventState(eventId, EventState.Full, client);
+                }
+                else if (remainingCapacity > numPeople && currentReservation.event.state === EventState.Full) {
+                    await events.setEventState(eventId, EventState.Scheduled, client);
+                } 
             }
 
             let response = await client.query(`
                 UPDATE reservations
                 SET
                     numPeople = $2,
-                    eventGuideId = $3,
-                    stateId = (SELECT id FROM reservationStates where LOWER(name) = LOWER($4))
+                    eventGuideId = $3
                 WHERE id = $1;
             `,
             [
                 reservationId,
                 numPeople,
-                chosenEventGuideId,
-                state
+                chosenEventGuideId
             ]);
-
-            if (response.rowCount === 0) {
-                throw new NotFoundError("ReservationState");
-            }
 
             if (chosenAddons !== undefined) {
                 await addons.deleteReservationAddons(reservationId, client);
@@ -204,7 +216,71 @@ class Reservations {
         finally {
             client.release();
         }
+    }
 
+    async getUserReservations(userId : number) {
+        if (!(await users.exists(userId))) {
+            throw new NotFoundError("User", userId);
+        }
+
+        let response = await pool.query<{id: number}>(`
+            SELECT r.id
+            FROM reservations r
+            WHERE r.userId = $1;
+        `, [userId]);
+
+        return Promise.all(response.rows.map((row) => this.getReservation(row.id)));
+    }
+
+    async setReservationState(id : number, state : ReservationState) {
+        const client = await pool.connect();
+
+        try {
+            await client.query('BEGIN');
+            let reservation = await this.getReservation(id, client);
+
+            // we reserve the event for updating to avoid race condition
+            await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [reservation.event.id]);
+
+
+            if (!capacityAffectingStates.find((s) => s === reservation.state) && capacityAffectingStates.find((s) => s === state)) {
+                let remainingCapacity = await events.getRemainingEventCapacity(reservation.event.id, client);
+                if (remainingCapacity < reservation.numPeople){
+                    throw new CapacityError("Event", remainingCapacity, reservation.numPeople);
+                }
+                else if (remainingCapacity === reservation.numPeople && reservation.event.state === EventState.Scheduled) {
+                    await events.setEventState(reservation.event.id, EventState.Full, client);
+                }
+            }
+            else if (capacityAffectingStates.find((s) => s === reservation.state) && !capacityAffectingStates.find((s) => s === state)
+                && (await events.getEventState(reservation.event.id, client)) === EventState.Full) {
+                    await events.setEventState(reservation.event.id, EventState.Scheduled, client);
+            }
+
+            let response = await client.query(`
+                UPDATE reservations
+                SET
+                    stateId = (SELECT id FROM reservationStates where LOWER(name) = LOWER($2))
+                WHERE id = $1;
+            `,
+            [
+                id,
+                state
+            ]);
+
+            if (response.rowCount === 0) {
+                throw new NotFoundError("ReservationState");
+            }
+
+            await client.query('COMMIT');
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        }
+        finally {
+            client.release();
+        }
     }
 }
 

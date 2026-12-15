@@ -195,8 +195,8 @@ class Events {
         }
     }
 
-    async getEvent(id : number) : Promise<Event> {
-        let response = await pool.query<EventRow>(`
+    async getEvent(id : number, client : Pool | PoolClient = pool) : Promise<Event> {
+        let response = await client.query<EventRow>(`
             SELECT e.id, e.startDateTime, e.capacity, LOWER(s.name) AS state, e.tripId
             FROM events e
             JOIN eventStates s ON s.id = e.stateId
@@ -211,9 +211,9 @@ class Events {
         }
 
         let [trip, availableAddons, availableGuides] = await Promise.all([
-            trips.getTrip(response.rows[0].tripid),
-            addons.getEventAddons(id),
-            users.getEventGuides(id)
+            trips.getTrip(response.rows[0].tripid, client),
+            addons.getEventAddons(id, client),
+            users.getEventGuides(id, client)
         ]);
 
         return rowToEvent(response.rows[0], trip, availableAddons, availableGuides);
@@ -259,7 +259,7 @@ class Events {
         filter : EventFilter,
         page : number,
         pageSize : number,
-        sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending}
+        sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending},
     ) : Promise<TripEvents[]> {
 
             if (page <= 0 || pageSize <= 0 || 1000 < pageSize) {
@@ -276,7 +276,6 @@ class Events {
             let conditions : string[] = [];
 
             conditions.push("t.active = true");
-            conditions.push("LOWER(s.name) = 'scheduled'");
 
             if (filter.nameContains) {
                 params.push("%" + filter.nameContains + "%");
@@ -319,9 +318,7 @@ class Events {
                 params.push(filter.states.map(state => (state as string).toLowerCase()));
                 conditions.push(`LOWER(s.name) = ANY($${paramIndex++}::varchar[])`)
 
-                if (filter.states.includes(EventState.Scheduled)) {
-                    conditions.push("e.startDateTime >= CURRENT_TIMESTAMP");
-                }
+                conditions.push(`(LOWER(s.name) <> 'scheduled' OR e.startDateTime >= CURRENT_TIMESTAMP)`);
             }
 
             params.push(pageSize); // LIMIT
@@ -346,10 +343,6 @@ class Events {
     }
 
     async editEvent(event : EditEvent) : Promise<void> {
-        if (event.startDateTime < new Date()) {
-            throw new Error("Start DateTime in the past.");
-        }
-
         let response = await pool.query(`
             UPDATE events
             SET
@@ -374,7 +367,7 @@ class Events {
         let response = await client.query<{state : string}>(
             `SELECT LOWER(s.name) state
             FROM events e
-            JOIN eventStates ON e.stateId = s.id
+            JOIN eventStates s ON e.stateId = s.id
             WHERE e.id = $1`,
             [eventId]
         );
@@ -386,8 +379,8 @@ class Events {
         return response.rows[0].state as EventState;
     }
 
-    async setEventState(eventId : number, state : EventState) : Promise<void> {
-        let response = await pool.query(`
+    async setEventState(eventId : number, state : EventState, client : Pool | PoolClient = pool) : Promise<void> {
+        let response = await client.query(`
             UPDATE events
             SET
                 stateId = (SELECT id FROM eventStates where LOWER(name) = LOWER($2))

@@ -145,8 +145,8 @@ class Users {
     * @returns The user
     * @throws {NotFoundError} If the user is not found or is inactive.
     */
-    async getUser(id : number) : Promise<User> {
-        let response = await pool.query<UserRow>(`
+    async getUser(id : number, client : Pool | PoolClient = pool) : Promise<User> {
+        let response = await client.query<UserRow>(`
             SELECT *
             FROM users
             WHERE id = $1
@@ -421,12 +421,12 @@ class Users {
         `, [eventId, guideId]);
     }
 
-    async getEventGuides(eventId : number) : Promise<User[]> {
-        if (!(await events.exists(eventId))) {
+    async getEventGuides(eventId : number, client : Pool | PoolClient = pool) : Promise<User[]> {
+        if (!(await events.exists(eventId, client))) {
             throw new NotFoundError("Event", eventId);
         }
 
-        let response = await pool.query<UserRow>(`
+        let response = await client.query<UserRow>(`
             SELECT u.*
             FROM eventGuides eg
             JOIN users u ON u.id = eg.guideId
