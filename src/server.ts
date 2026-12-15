@@ -84,7 +84,7 @@ app.use("/", homeRouter);
 app.use("/events", eventsRouter);
 app.use("/reservations", requireLogin, reservationsRouter);
 app.use("/activities", requireOrganizer, activitiesRouter);
-app.use("/trips", requireOrganizer, tripsRouter);
+app.use("/trips", tripsRouter);
 app.use("/dashboard", requireOwner, dashboardRouter)
 app.use("/admin", requireAdmin, adminRouter)
 

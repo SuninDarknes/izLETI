@@ -200,7 +200,7 @@ router.get("/:id", async (req: Request, res: Response) => {
 });
 
 
-router.get("/:id/edit", (req: Request, res: Response) => {
+router.get("/:id/edit", requireOrganizer, (req: Request, res: Response) => {
     // res.render("");
     return res.sendStatus(200);
 });
