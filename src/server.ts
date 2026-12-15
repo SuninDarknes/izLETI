@@ -12,6 +12,7 @@ import tripsRouter from "./routes/trips.routes";
 import dashboardRouter from "./routes/dashboard.routes"
 import adminRouter from "./routes/admin.routes"
 import { requireAdmin, requireLogin, requireOrganizer, requireOwner } from "./middleware/authorization.js";
+import { GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_MAP_ID } from "./google-auth.config";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -44,6 +45,8 @@ app.use(
 // middleware koji doda user za sve view-ove da se ne mora slati za svaki posebno
 app.use((req: Request, res: Response, next) => {
     res.locals.user = req.session.user;
+    res.locals.googleMapsApiKey = GOOGLE_MAPS_API_KEY;
+    res.locals.googleMapsMapId = GOOGLE_MAPS_MAP_ID;
     next();
 });
 
@@ -84,7 +87,7 @@ app.use("/", homeRouter);
 app.use("/events", eventsRouter);
 app.use("/reservations", requireLogin, reservationsRouter);
 app.use("/activities", requireOrganizer, activitiesRouter);
-app.use("/trips", tripsRouter);
+app.use("/trips", requireOrganizer, tripsRouter);
 app.use("/dashboard", requireOwner, dashboardRouter)
 app.use("/admin", requireAdmin, adminRouter)
 
