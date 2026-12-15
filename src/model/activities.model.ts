@@ -1,3 +1,4 @@
+import { Pool, PoolClient } from 'pg'
 import pool from '../connect'
 import { NotFoundError } from '../errors'
 

@@ -282,6 +282,23 @@ class Reservations {
             client.release();
         }
     }
+
+    async getEventReservations(eventId : number, client : Pool | PoolClient = pool) : Promise<Reservation[]> {
+        let response = await client.query<{id : number}>(`
+            SELECT 
+                r.id
+            FROM events e
+            LEFT JOIN reservations r ON r.eventId = e.id
+            WHERE e.id = $1
+            GROUP BY e.id;
+        `, [eventId]);
+
+        if (response.rows.length === 0) {
+            throw new NotFoundError("Event", eventId);
+        }
+
+        return Promise.all(response.rows.map((row) => this.getReservation(row.id, client)));
+    }
 }
 
 export const reservations = new Reservations();
