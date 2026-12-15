@@ -361,3 +361,29 @@ test('CT-45 getUserRoleNames: vraća nazive uloga', async () => {
   assert.deepEqual(last().params, [9]);
   checkSql(/JOIN roles ON/i);
 });
+
+test('CT-46 createEvents: creates all selected dates with shared event settings', async () => {
+  const eventDates = [
+    {startDateTime:new Date('2027-05-10T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+    {startDateTime:new Date('2027-05-17T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+  ];
+  pool.reset(response(),response([{id:12}]),response([{id:21}]),response([{id:22}]),response());
+  assert.deepEqual(await events.createEvents(eventDates,12,[],[]),[21,22]);
+  const inserts = pool.calls.filter(x=>/INSERT INTO events/i.test(x.sql));
+  assert.deepEqual(inserts.map(x=>x.params),[
+    [eventDates[0].startDateTime,15,12,'scheduled'],
+    [eventDates[1].startDateTime,15,12,'scheduled'],
+  ]);
+  assert.match(pool.calls.at(-1).sql,/^COMMIT$/);
+});
+
+test('CT-47 createEvents: rolls back the batch when one date fails', async () => {
+  const eventDates = [
+    {startDateTime:new Date('2027-05-10T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+    {startDateTime:new Date('2027-05-17T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+  ];
+  pool.reset(response(),response([{id:12}]),response([{id:21}]),new Error('insert failed'),response());
+  await assert.rejects(events.createEvents(eventDates,12,[],[]),/insert failed/);
+  assert.match(pool.calls.at(-1).sql,/^ROLLBACK$/);
+  assert.equal(pool.releases,1);
+});

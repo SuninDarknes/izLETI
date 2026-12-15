@@ -112,6 +112,32 @@ class Events {
         availableGuideIds : number[],
         newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, 'addonId'> }
     ) : Promise<number> {
+        const [eventId] = await this.createEvents(
+            [event],
+            tripId,
+            availableAddons,
+            availableGuideIds,
+            newAddon
+        );
+        return eventId;
+    }
+
+    async createEvents(
+        eventDates : NewEvent[],
+        tripId : number,
+        availableAddons : NewEventAddon[],
+        availableGuideIds : number[],
+        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, 'addonId'> }
+    ) : Promise<number[]> {
+        const dateTimes = eventDates.map(event => event.startDateTime.getTime());
+        if (
+            eventDates.length === 0 ||
+            dateTimes.some(dateTime => !Number.isFinite(dateTime) || dateTime <= Date.now()) ||
+            new Set(dateTimes).size !== dateTimes.length
+        ) {
+            throw new Error("Events must have unique future start times.");
+        }
+
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -119,40 +145,46 @@ class Events {
             if (!(await trips.exists(tripId, client))) {
                 throw new NotFoundError("Trip", tripId);
             }
-            if (event.startDateTime < new Date()) {
-                throw new Error("Start DateTime in the past.");
-            }
+            const newAddonId = newAddon
+                ? await addons.createAddon(newAddon.addon, client)
+                : undefined;
+            const eventIds: number[] = [];
 
-            let response = await client.query<{id : number}>(`
-                INSERT INTO events (startDateTime, capacity, tripId, stateId)
-                VALUES ($1, $2, $3, (SELECT id FROM eventStates WHERE LOWER(name) = LOWER($4)))
-                RETURNING id;
-            `,
-            [
-                event.startDateTime,
-                event.capacity,
-                tripId,
-                event.state
-            ]);
+            for (const event of eventDates) {
+                const response = await client.query<{id : number}>(`
+                    INSERT INTO events (startDateTime, capacity, tripId, stateId)
+                    VALUES ($1, $2, $3, (SELECT id FROM eventStates WHERE LOWER(name) = LOWER($4)))
+                    RETURNING id;
+                `,
+                [
+                    event.startDateTime,
+                    event.capacity,
+                    tripId,
+                    event.state
+                ]);
+                const eventId = response.rows[0].id;
+                eventIds.push(eventId);
 
-            let eventId = response.rows[0].id;
+                if (newAddon && newAddonId !== undefined) {
+                    await addons.addEventAddon(
+                        eventId,
+                        { ...newAddon.eventAddon, addonId: newAddonId },
+                        client
+                    );
+                }
 
-            if (newAddon) {
-                const addonId = await addons.createAddon(newAddon.addon, client);
-                await addons.addEventAddon(eventId, { ...newAddon.eventAddon, addonId }, client);
-            }
+                for (const addon of availableAddons) {
+                    await addons.addEventAddon(eventId, addon, client);
+                }
 
-            for (const addon of availableAddons) {
-                await addons.addEventAddon(eventId, addon, client);
-            }
-
-            for (const guideId of availableGuideIds) {
-                await users.addEventGuide(eventId, guideId, client);
+                for (const guideId of availableGuideIds) {
+                    await users.addEventGuide(eventId, guideId, client);
+                }
             }
 
             await client.query('COMMIT');
 
-            return eventId;
+            return eventIds;
         }
         catch (err) {
             await client.query('ROLLBACK');
