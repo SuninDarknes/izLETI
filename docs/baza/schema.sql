@@ -54,7 +54,7 @@ CREATE TABLE Events
 (
   id INT GENERATED ALWAYS AS IDENTITY,
   startDatetime TIMESTAMP NOT NULL,
-  capacity INT NOT NULL,
+  capacity INT NOT NULL CHECK(capacity > 0),
   tripId INT NOT NULL,
   stateId INT NOT NULL,
   PRIMARY KEY (id),

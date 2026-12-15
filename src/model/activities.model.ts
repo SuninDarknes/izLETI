@@ -226,8 +226,8 @@ class Activities {
     /**
      * Get all the activites asigned to a trip in sequence order
      */
-    async getTripActivities(tripId : number) : Promise<Activity[]> {
-        let response = await pool.query<ActivityRow>(
+    async getTripActivities(tripId : number, client : Pool | PoolClient = pool) : Promise<Activity[]> {
+        let response = await client.query<ActivityRow>(
             `SELECT a.*, c.name categoryName
             FROM activities a
             JOIN tripActivity ta ON ta.activityId = a.id
