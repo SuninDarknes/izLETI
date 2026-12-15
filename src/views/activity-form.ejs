@@ -85,52 +85,64 @@
                 </div>
 
                 <div class="mb-3">
-                  <label for="locationName" class="form-label">Lokacija</label>
+                  <label for="map-search" class="form-label">Lokacija</label>
+                  <% if (googleMapsApiKey) { %>
+                    <div class="input-group mb-2">
+                      <input
+                        type="text"
+                        class="form-control"
+                        id="map-search"
+                        placeholder="Potražite adresu ili mjesto, ili kliknite na kartu"
+                      />
+                      <button type="button" class="btn btn-outline-secondary" id="map-search-button">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <span class="visually-hidden">Traži</span>
+                      </button>
+                    </div>
+                    <div id="map-search-error" class="small text-danger mb-2 d-none">
+                      Lokacija nije pronađena. Pokušajte drugačije ili kliknite na kartu.
+                    </div>
+                    <div
+                      id="activity-map"
+                      class="rounded border"
+                      style="height: 360px"
+                      data-editable="true"
+                      data-lat="<%= activity?.latitude ?? '' %>"
+                      data-lng="<%= activity?.longitude ?? '' %>"
+                      data-map-id="<%= googleMapsMapId %>"
+                    ></div>
+                    <div class="form-text">Kliknite na kartu ili povucite oznaku na točno mjesto aktivnosti.</div>
+                    <div id="map-error" class="small text-danger d-none">Odaberite lokaciju na karti.</div>
+                    <input type="hidden" id="latitude" name="latitude" value="<%= activity?.latitude ?? '' %>" />
+                    <input type="hidden" id="longitude" name="longitude" value="<%= activity?.longitude ?? '' %>" />
+                  <% } else { %>
+                    <%# Bez ključa (npr. lokalni razvoj) koordinate se upisuju ručno %>
+                    <div class="row g-3">
+                      <div class="col-12 col-md-6">
+                        <input type="number" class="form-control" id="latitude" name="latitude"
+                          min="-90" max="90" step="any" placeholder="Geografska širina, npr. 45.8150"
+                          value="<%= activity?.latitude ?? '' %>" required />
+                      </div>
+                      <div class="col-12 col-md-6">
+                        <input type="number" class="form-control" id="longitude" name="longitude"
+                          min="-180" max="180" step="any" placeholder="Geografska dužina, npr. 15.9819"
+                          value="<%= activity?.longitude ?? '' %>" required />
+                      </div>
+                    </div>
+                  <% } %>
+                </div>
+
+                <div class="mb-3">
+                  <label for="locationName" class="form-label">Naziv lokacije</label>
                   <input
                     type="text"
                     class="form-control"
                     id="locationName"
                     name="locationName"
                     value="<%= activity?.locationName ?? '' %>"
-                    placeholder="npr. Gornji grad, Zagreb"
+                    placeholder="Popuni se sam nakon odabira na karti, možete ga promijeniti"
                   />
                 </div>
-
-                <fieldset class="border rounded p-3 mb-3">
-                  <legend class="float-none w-auto px-2 fs-6 mb-0">Koordinate lokacije</legend>
-                  <div class="row g-3">
-                    <div class="col-12 col-md-6">
-                      <label for="latitude" class="form-label">Geografska širina</label>
-                      <input
-                        type="number"
-                        class="form-control"
-                        id="latitude"
-                        name="latitude"
-                        min="-90"
-                        max="90"
-                        step="any"
-                        value="<%= activity?.latitude ?? '' %>"
-                        placeholder="45.8150"
-                        required
-                      />
-                    </div>
-                    <div class="col-12 col-md-6">
-                      <label for="longitude" class="form-label">Geografska dužina</label>
-                      <input
-                        type="number"
-                        class="form-control"
-                        id="longitude"
-                        name="longitude"
-                        min="-180"
-                        max="180"
-                        step="any"
-                        value="<%= activity?.longitude ?? '' %>"
-                        placeholder="15.9819"
-                        required
-                      />
-                    </div>
-                  </div>
-                </fieldset>
 
                 <div class="mb-4">
                   <label for="durationMinutes" class="form-label">Trajanje (minute)</label>
@@ -177,5 +189,6 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <%- include("./partials/google-maps.ejs") %>
   </body>
 </html>
