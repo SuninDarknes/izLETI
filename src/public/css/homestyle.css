@@ -1,0 +1,7 @@
+.side-image img {
+    object-fit: cover;
+}
+.side-image i {
+    font-size: 5rem;
+    color: #b9b9b9;
+}

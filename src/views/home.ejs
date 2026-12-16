@@ -15,22 +15,8 @@
       rel="stylesheet"
     />
 
-    <style>
-      /* Small custom touches; everything else is Bootstrap classes */
-      .side-image img {
-        object-fit: cover;
-      }
-      .side-image i {
-        font-size: 5rem;
-        color: #b9b9b9;
-      }
-      .bg-light-purple {
-        background-color: #8f81ca;
-      }
-      :root {
-        --bs-body-bg: #ffffff; /* Changes the default background color */
-      }
-    </style>
+    <link rel="stylesheet" href="/css/homestyle.css">
+
   </head>
   <body class="d-flex flex-column min-vh-100">
     <%- include("./partials/header.ejs") %>
@@ -52,13 +38,13 @@
         <!-- center content -->
         <div class="col-12 col-md-6 py-5 text-center">
           <h1 class="display-4 mb-4">izLETI</h1>
-          <p class="lead mx-auto" style="max-width: 32rem">
+          <p class="lead mx-auto mw-32rem">
             Mi smo najbolja agencija za lokalne turističke izlete!! <br />
             Pravo domače!
           </p>
 
           <!-- search box with icon button -->
-          <form action="/events" method="get" class="mt-5 mx-auto" style="max-width: 32rem" role="search">
+          <form action="/events" method="get" class="mt-5 mx-auto mw-32rem" role="search">
             <div class="input-group">
               <input
                 type="search"
@@ -92,7 +78,7 @@
     </main>
 
     <!--FOOTER: kontakt, adresa-->
-    <footer class="bg-light-purple py-3">
+    <footer class="bg-light-purple py-3 text-white">
       <div class="container-fluid">
         <div class="row">
           <div class="col-12 col-sm-auto me-sm-4">
