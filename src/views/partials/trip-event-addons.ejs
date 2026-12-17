@@ -8,18 +8,27 @@
             <% if (addon.description) { %>
               <p class="card-text"><%= addon.description %></p>
             <% } %>
-            <div class="mt-auto d-flex justify-content-between align-items-center gap-2">
-              <span class="fw-semibold">
-                <%= new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(addon.price) %> €
-              </span>
-              <button
-                type="button"
-                class="btn btn-dark btn-sm"
-                data-extra
+            <div class="mt-auto">
+              <p class="fw-semibold mb-2">
+                <%= new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(addon.price) %> € po osobi
+              </p>
+              <p class="small text-body-secondary mb-2">Slobodna količina: <%= addon.remainingCapacity %></p>
+              <label class="form-label small mb-1" for="addon-quantity-<%= addon.id %>">
+                Količina (najviše jedna po osobi)
+              </label>
+              <input
+                id="addon-quantity-<%= addon.id %>"
+                class="form-control"
+                type="number"
+                min="0"
+                max="<%= addon.remainingCapacity %>"
+                step="1"
+                value="0"
+                data-addon-quantity
                 data-price="<%= addon.price %>"
-                data-addon-id="<%= addon.id %>"
-                aria-pressed="false"
-              >Dodaj</button>
+                data-capacity="<%= addon.remainingCapacity %>"
+                <%= addon.remainingCapacity === 0 ? "disabled" : "" %>
+              >
             </div>
           </div>
         </article>

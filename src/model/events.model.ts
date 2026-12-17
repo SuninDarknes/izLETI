@@ -243,12 +243,26 @@ class Events {
         }
 
         let response = await pool.query<TripEventOption>(`
-            SELECT e.id, e.startDateTime AS "startDateTime", e.capacity
+            SELECT
+                e.id,
+                e.startDateTime AS "startDateTime",
+                GREATEST(
+                    e.capacity - COALESCE(
+                        SUM(r.numPeople) FILTER (
+                            WHERE LOWER(rs.name) IN ('pending', 'confirmed')
+                        ),
+                        0
+                    ),
+                    0
+                )::integer AS capacity
             FROM events e
             JOIN eventStates s ON s.id = e.stateId
+            LEFT JOIN reservations r ON r.eventId = e.id
+            LEFT JOIN reservationStates rs ON rs.id = r.stateId
             WHERE e.tripId = $1
             AND LOWER(s.name) = LOWER($2)
             AND e.startDateTime >= CURRENT_TIMESTAMP
+            GROUP BY e.id
             ORDER BY e.startDateTime, e.id;
         `, [tripId, EventState.Scheduled]);
 
