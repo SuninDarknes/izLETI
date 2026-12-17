@@ -1,0 +1,14 @@
+.bg-light-purple {
+    background-color: #563d7c;
+}
+:root {
+    --bs-body-bg: #ffffff;
+    --bs-primary: #563d7c;   
+}
+.bg-light-pozadina {
+      background-color: #f9f4fe; /*#d0e8e3;*/
+}
+
+.mw-24rem { max-width: 24rem; }
+.mw-32rem { max-width: 32rem; }
+.mw-40rem { max-width: 40rem; }

@@ -1,5 +1,5 @@
 /* Vizualni stil statistike usklađen s admin.ejs (Bootstrap 5, bijela pozadina i jednostavne kartice). */
-.bg-light-purple { background-color: #8f81ca; }
+.bg-light-purple { background-color: #563d7c; }
 .stats-page { color: #212529; }
 .stats-filter-card,
 .stats-panel,
@@ -8,7 +8,7 @@
 .stats-filter-card .form-control,
 .stats-filter-card .form-select { min-height: 38px; }
 .stats-filter-card .form-control:focus,
-.stats-filter-card .form-select:focus { border-color: #8f81ca; box-shadow: 0 0 0 .2rem rgba(143,129,202,.16); }
+.stats-filter-card .form-select:focus { border-color: #563d7c; box-shadow: 0 0 0 .2rem rgba(143,129,202,.16); }
 
 /* Glavni pokazatelji */
 .stats-kpi { padding: 1.4rem; min-height: 155px; display: flex; flex-direction: column; }
@@ -40,7 +40,7 @@
 .stats-occupancy-item { padding: 0 0 1rem; margin-bottom: 1rem; border-bottom: 1px solid #e9ecef; }
 .stats-occupancy-item:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .stats-progress { background: #e9ecef; height: 9px; border-radius: .375rem; }
-.stats-progress .progress-bar { background-color: #8f81ca; border-radius: .375rem; }
+.stats-progress .progress-bar { background-color: #563d7c; border-radius: .375rem; }
 .stats-progress .progress-bar.stats-progress-high { background-color: #198754; }
 .stats-trip-list { margin-top: -.5rem; }
 
