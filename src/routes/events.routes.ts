@@ -10,7 +10,7 @@ const router: Router = Router();
 
 type EventFormValues = {
     tripId: string;
-    startDateTime: string;
+    startDateTimes: string[];
     capacity: string;
     guideIds: string[];
     addonIds: string[];
@@ -55,7 +55,7 @@ function eventFormValues(body: any, addonOptions: Addon[]): EventFormValues {
 
     return {
         tripId: formString(body.tripId),
-        startDateTime: formString(body.startDateTime),
+        startDateTimes: formStringArray(body.startDateTimes ?? body.startDateTime),
         capacity,
         guideIds: formStringArray(body.guideIds),
         addonIds: formStringArray(body.addonIds),
@@ -136,7 +136,8 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
     const options = await getEventFormOptions();
     const values = eventFormValues(req.body, options.addons);
     const tripId = Number(values.tripId);
-    const startDateTime = new Date(values.startDateTime);
+    const startDateTimes = values.startDateTimes.map(startDateTime => new Date(startDateTime));
+    const now = new Date();
     const capacity = Number(values.capacity);
     const guideIds = values.guideIds.map(Number);
     const addonIds = values.addonIds.map(Number);
@@ -150,14 +151,18 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
 
     if (
         !options.trips.some(trip => trip.id === tripId) ||
-        !Number.isFinite(startDateTime.getTime()) || startDateTime <= new Date() ||
+        startDateTimes.length === 0 ||
+        new Set(startDateTimes.map(startDateTime => startDateTime.getTime())).size !== startDateTimes.length ||
+        startDateTimes.some(startDateTime =>
+            !Number.isFinite(startDateTime.getTime()) || startDateTime <= now
+        ) ||
         !Number.isSafeInteger(capacity) || capacity <= 0
     ) {
         renderEventForm(
             res,
             options,
             values,
-            "Odaberite izlet, unesite budući datum i vrijeme te pozitivan kapacitet.",
+            "Odaberite izlet, dodajte barem jedan jedinstven budući termin te unesite pozitivan kapacitet.",
             400
         );
         return;
@@ -239,11 +244,17 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
     }
 
     try {
-        const eventId = await events.createEvent({
-            startDateTime,
-            capacity,
-            state: EventState.Scheduled,
-        }, tripId, selectedAddons, guideIds, newAddon);
+        await events.createEvents(
+            startDateTimes.map(startDateTime => ({
+                startDateTime,
+                capacity,
+                state: EventState.Scheduled,
+            })),
+            tripId,
+            selectedAddons,
+            guideIds,
+            newAddon
+        );
         res.redirect("/events");
     } catch (error) {
         if (error instanceof NotFoundError || error instanceof RoleError) {

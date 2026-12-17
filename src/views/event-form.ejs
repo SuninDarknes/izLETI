@@ -89,15 +89,35 @@
                 </div>
 
                 <div class="mb-3">
-                  <label for="startDateTime" class="form-label fw-semibold">Datum i vrijeme</label>
-                  <input
-                    type="datetime-local"
-                    class="form-control"
-                    id="startDateTime"
-                    name="startDateTime"
-                    value="<%= values.startDateTime %>"
-                    required
-                  />
+                  <label for="eventDateTimePicker" class="form-label fw-semibold">Datumi i vremena događaja</label>
+                  <div class="input-group">
+                    <input
+                      type="datetime-local"
+                      class="form-control"
+                      id="eventDateTimePicker"
+                    />
+                    <button type="button" class="btn btn-outline-secondary" id="addEventDate">
+                      <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Dodaj termin
+                    </button>
+                  </div>
+                  <div class="form-text">Dodajte jedan ili više termina. Svaki će dobiti iste postavke događaja.</div>
+                  <div class="d-flex flex-wrap gap-2 mt-3" id="selectedEventDates">
+                    <% values.startDateTimes.forEach(startDateTime => { %>
+                      <span class="badge text-bg-light border text-dark d-inline-flex align-items-center gap-2 fs-6" data-selected-event-date>
+                        <%= new Date(startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>
+                        <button
+                          type="button"
+                          class="btn-close"
+                          aria-label="Ukloni termin <%= new Date(startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>"
+                          data-remove-event-date
+                        ></button>
+                        <input type="hidden" name="startDateTimes" value="<%= startDateTime %>" />
+                      </span>
+                    <% }); %>
+                    <span class="text-body-secondary small <%= values.startDateTimes.length ? 'd-none' : '' %>" id="eventDateSelectionEmpty">
+                      Nije dodan nijedan termin.
+                    </span>
+                  </div>
                 </div>
 
                 <div class="mb-4">
@@ -362,7 +382,7 @@
                   <a href="/events" class="btn btn-outline-secondary">Odustani</a>
                   <button type="submit" class="btn btn-dark">
                     <i class="bi bi-check-lg me-1" aria-hidden="true"></i>
-                    Kreiraj događaj
+                    Kreiraj odabrane događaje
                   </button>
                 </div>
               </form>
@@ -378,6 +398,9 @@
       const tripId = document.getElementById("tripId");
       const guideSearch = document.getElementById("guideSearch");
       const addonSearch = document.getElementById("addonSearch");
+      const eventDateTimePicker = document.getElementById("eventDateTimePicker");
+      const selectedEventDates = document.getElementById("selectedEventDates");
+      const addEventDate = document.getElementById("addEventDate");
       const newAddonToggle = document.getElementById("newAddonToggle");
       const newAddonFields = document.getElementById("newAddonFields");
       const newAddonOpen = document.getElementById("newAddonOpen");
@@ -408,6 +431,70 @@
         const eventPrice = document.getElementById("newAddonPrice");
         if (!eventPrice.value) eventPrice.value = event.target.value;
       });
+
+      function updateEventDateSelectionEmpty() {
+        const empty = document.getElementById("eventDateSelectionEmpty");
+        if (empty) {
+          empty.classList.toggle("d-none", selectedEventDates.querySelector("[data-selected-event-date]") !== null);
+        }
+      }
+
+      function addSelectedEventDate(value) {
+        const selected = document.createElement("span");
+        selected.className = "badge text-bg-light border text-dark d-inline-flex align-items-center gap-2 fs-6";
+        selected.dataset.selectedEventDate = "";
+
+        const label = document.createElement("span");
+        const formattedDate = new Date(value).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" });
+        label.textContent = formattedDate;
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn-close";
+        remove.setAttribute("aria-label", `Ukloni termin ${formattedDate}`);
+        remove.dataset.removeEventDate = "";
+
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "startDateTimes";
+        input.value = value;
+
+        selected.append(label, remove, input);
+        selectedEventDates.append(selected);
+      }
+
+      eventDateTimePicker.addEventListener("input", () => {
+        eventDateTimePicker.setCustomValidity("");
+      });
+      addEventDate.addEventListener("click", () => {
+        const value = eventDateTimePicker.value;
+        if (!value) {
+          eventDateTimePicker.setCustomValidity("Odaberite datum i vrijeme.");
+          eventDateTimePicker.reportValidity();
+          return;
+        }
+
+        const selectedValues = Array.from(selectedEventDates.querySelectorAll('input[name="startDateTimes"]'))
+          .map(input => input.value);
+        if (selectedValues.includes(value)) {
+          eventDateTimePicker.setCustomValidity("Ovaj termin je već dodan.");
+          eventDateTimePicker.reportValidity();
+          return;
+        }
+
+        eventDateTimePicker.setCustomValidity("");
+        addSelectedEventDate(value);
+        eventDateTimePicker.value = "";
+        updateEventDateSelectionEmpty();
+      });
+      selectedEventDates.addEventListener("click", event => {
+        const remove = event.target.closest("[data-remove-event-date]");
+        if (!remove) return;
+        remove.closest("[data-selected-event-date]")?.remove();
+        eventDateTimePicker.setCustomValidity("");
+        updateEventDateSelectionEmpty();
+      });
+      updateEventDateSelectionEmpty();
 
       function setupSearchDropdown(input, menu, isSelected, onSelect) {
         if (!input || !menu) return;
@@ -564,6 +651,12 @@
           event.preventDefault();
           tripSearch.setCustomValidity("Odaberite izlet iz padajućeg popisa.");
           tripSearch.reportValidity();
+          return;
+        }
+        if (!selectedEventDates.querySelector('input[name="startDateTimes"]')) {
+          event.preventDefault();
+          eventDateTimePicker.setCustomValidity("Dodajte barem jedan termin.");
+          eventDateTimePicker.reportValidity();
         }
       });
     </script>

@@ -48,7 +48,7 @@ Module._extensions['.ts'] = function(module, filename) {
   module._compile(out.code, filename);
 };
 const { pool } = require('../src/connect.ts');
-const { NotFoundError } = require('../src/errors.ts');
+const { CapacityError, NotFoundError } = require('../src/errors.ts');
 const { activities } = require('../src/model/activities.model.ts');
 const { addons } = require('../src/model/addons.model.ts');
 const { trips } = require('../src/model/trips.model.ts');
@@ -253,9 +253,37 @@ test('CT-30 editEvent i setEventState', async () => {
   assert.deepEqual(last().params,[21,'cancelled']);
 });
 test('CT-31 getEventAddons: aktivni dodatak i NUMERIC', async () => {
-  pool.reset(response([{id:21}]),response([{id:5,addonid:4,name:'Ručak',description:'Obrok',price:'12.50',capacity:10}]));
-  assert.deepEqual(await events.getEventAddons(21),[{id:5,addonId:4,name:'Ručak',description:'Obrok',price:12.5,capacity:10}]);
+  pool.reset(response([{id:21}]),response([{id:5,addonid:4,name:'Ručak',description:'Obrok',price:'12.50',capacity:10,remainingCapacity:4}]));
+  assert.deepEqual(await addons.getEventAddons(21),[{id:5,addonId:4,name:'Ručak',description:'Obrok',price:12.5,capacity:10,remainingCapacity:4}]);
   checkSql(/ea.active = true/i);
+  checkSql(/SUM\(ra\.quantity\).*pending.*confirmed/is);
+});
+
+test('CT-31a addReservationAddon: ne dopušta više od jedne stavke po osobi', async () => {
+  pool.reset(
+    response([{id:8}]),
+    response([{numpeople:2}]),
+    response([{quantity:0}])
+  );
+  await assert.rejects(
+    addons.addReservationAddon(8,{eventAddonId:5,quantity:3}),
+    CapacityError
+  );
+  assert.equal(pool.calls.some(call => /INSERT INTO reservationAddon/i.test(call.sql)), false);
+});
+
+test('CT-31b addReservationAddon: ne prelazi preostali kapacitet dodatka', async () => {
+  pool.reset(
+    response([{id:8}]),
+    response([{numpeople:5}]),
+    response([{quantity:0}]),
+    response([{reserved:4,capacity:5}])
+  );
+  await assert.rejects(
+    addons.addReservationAddon(8,{eventAddonId:5,quantity:2}),
+    CapacityError
+  );
+  assert.equal(pool.calls.some(call => /INSERT INTO reservationAddon/i.test(call.sql)), false);
 });
 test('CT-32 addEventAddon: nepostojeći dodatak', async () => {
   pool.reset(response([{id:21}]),response([]));
@@ -265,6 +293,14 @@ test('CT-33 events.exists: postoji/ne postoji', async () => {
   pool.reset(response([{id:21}]),response([]));
   assert.equal(await events.exists(21),true);
   assert.equal(await events.exists(999),false);
+});
+
+test('CT-33a getUpcomingTripEvents: vraća preostali kapacitet', async () => {
+  pool.reset(response([{id:12}]), response([{id:21,startDateTime:new Date('2027-05-10T10:00:00Z'),capacity:4}]));
+  const options = await events.getUpcomingTripEvents(12);
+  assert.equal(options[0].capacity, 4);
+  checkSql(/SUM\(r\.numPeople\).*pending.*confirmed/is);
+  checkSql(/LEFT JOIN reservations r ON r\.eventId = e\.id/i);
 });
 
 // KORISNICI
@@ -323,14 +359,25 @@ test('CT-41 role provjere: user, admin, owner, organizer, guide', async () => {
 });
 test('CT-42 getEvent: povezuje izlet i dodatke', async () => {
   const eventRow = {id:21,startdatetime:new Date('2027-05-10T10:00:00Z'),capacity:15,state:'scheduled',tripid:12};
-  const eventAddon = {id:5,addonid:4,name:'Ručak',description:'Obrok',price:'12.50',capacity:10};
-  pool.reset(response([eventRow]),response([tripRow]),response([{id:21}]),response([activityRow]),response([{id:3,name:'Povijest'}]),response([eventAddon]));
+  const eventAddon = {id:5,addonid:4,name:'Ručak',description:'Obrok',price:'12.50',capacity:10,remainingCapacity:10};
+  const responseForQuery = sql => {
+    if (/FROM events e/i.test(sql)) return response([eventRow]);
+    if (/FROM Trips/i.test(sql)) return response([tripRow]);
+    if (/FROM events WHERE id/i.test(sql)) return response([{id:21}]);
+    if (/FROM activities a/i.test(sql)) return response([activityRow]);
+    if (/FROM trips t/i.test(sql)) return response([{id:3,name:'Povijest'}]);
+    if (/FROM eventAddons ea/i.test(sql)) return response([eventAddon]);
+    if (/FROM eventGuides eg/i.test(sql)) return response([]);
+    throw new Error('Test nije pripremio odgovor za SQL: ' + sql);
+  };
+  pool.reset(...Array.from({length:8}, () => responseForQuery));
   const result = await events.getEvent(21);
   assert.equal(result.id,21);
   assert.equal(result.state,'scheduled');
   assert.equal(result.trip.id,12);
   assert.equal(result.trip.activities[0].id,7);
   assert.equal(result.availableAddons[0].price,12.5);
+  assert.equal(result.availableAddons[0].remainingCapacity,10);
 });
 
 // NOVO: metode i parametri dodani nakon proširenja modela
@@ -360,4 +407,30 @@ test('CT-45 getUserRoleNames: vraća nazive uloga', async () => {
   assert.deepEqual(await users.getUserRoleNames(9), ['admin', 'user']);
   assert.deepEqual(last().params, [9]);
   checkSql(/JOIN roles ON/i);
+});
+
+test('CT-46 createEvents: creates all selected dates with shared event settings', async () => {
+  const eventDates = [
+    {startDateTime:new Date('2027-05-10T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+    {startDateTime:new Date('2027-05-17T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+  ];
+  pool.reset(response(),response([{id:12}]),response([{id:21}]),response([{id:22}]),response());
+  assert.deepEqual(await events.createEvents(eventDates,12,[],[]),[21,22]);
+  const inserts = pool.calls.filter(x=>/INSERT INTO events/i.test(x.sql));
+  assert.deepEqual(inserts.map(x=>x.params),[
+    [eventDates[0].startDateTime,15,12,'scheduled'],
+    [eventDates[1].startDateTime,15,12,'scheduled'],
+  ]);
+  assert.match(pool.calls.at(-1).sql,/^COMMIT$/);
+});
+
+test('CT-47 createEvents: rolls back the batch when one date fails', async () => {
+  const eventDates = [
+    {startDateTime:new Date('2027-05-10T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+    {startDateTime:new Date('2027-05-17T10:00:00Z'),capacity:15,state:EventState.Scheduled},
+  ];
+  pool.reset(response(),response([{id:12}]),response([{id:21}]),new Error('insert failed'),response());
+  await assert.rejects(events.createEvents(eventDates,12,[],[]),/insert failed/);
+  assert.match(pool.calls.at(-1).sql,/^ROLLBACK$/);
+  assert.equal(pool.releases,1);
 });

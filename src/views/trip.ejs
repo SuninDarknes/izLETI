@@ -30,6 +30,18 @@
   <%- include("./partials/header.ejs") %>
 
   <main class="container-fluid flex-grow-1 py-4">
+    <form id="reservation-form" method="post" action="/trips/<%= trip.id %>/reserve">
+    <% if (reservationStatus === "created") { %>
+      <div class="alert alert-success" role="status">
+        Rezervacija je zaprimljena<% if (reservationId) { %> (broj <%= reservationId %>)<% } %>.
+      </div>
+    <% } else if (reservationStatus === "unavailable") { %>
+      <div class="alert alert-warning" role="alert">Termin ili kapacitet više nisu dostupni. Osvježite stranicu i pokušajte ponovno.</div>
+    <% } else if (reservationStatus === "invalid") { %>
+      <div class="alert alert-warning" role="alert">Provjerite odabrani termin, vodiča, broj osoba i dodatke.</div>
+    <% } else if (reservationStatus === "failed") { %>
+      <div class="alert alert-danger" role="alert">Rezervacija nije uspjela. Pokušajte ponovno.</div>
+    <% } %>
 
     <!-- ========== TOP: info (left) + gallery (right) ========== -->
     <div class="row g-4 mb-4">
@@ -51,10 +63,10 @@
         <div class="row g-2 align-items-center" style="max-width: 24rem;">
           <label for="datum" class="col-5 col-form-label">Datum i vrijeme</label>
           <div class="col-7">
-            <select id="datum" class="form-select">
+            <select id="datum" name="eventId" class="form-select" required>
               <option value="">Odaberite termin</option>
               <% eventOptions.forEach(eventOption => { %>
-                <option value="<%= eventOption.id %>" data-capacity="<%= eventOption.capacity %>">
+                <option value="<%= eventOption.id %>" data-capacity="<%= eventOption.capacity %>" data-guides="<%= JSON.stringify(eventOption.guides) %>" <%= eventOption.capacity === 0 ? "disabled" : "" %>>
                   <%= new Date(eventOption.startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>
                 </option>
               <% }); %>
@@ -63,8 +75,18 @@
               <% } %>
             </select>
           </div>
-          <div class="col-5">Kapacitet</div>
+          <div class="col-5">Slobodna mjesta</div>
           <div class="col-7 fw-semibold" id="event-capacity">—</div>
+          <label for="num-people" class="col-5 col-form-label">Broj osoba</label>
+          <div class="col-7">
+            <input id="num-people" name="numPeople" class="form-control" type="number" min="1" value="1" required disabled>
+          </div>
+          <label for="event-guide" class="col-5 col-form-label">Vodič</label>
+          <div class="col-7">
+            <select id="event-guide" name="eventGuideId" class="form-select" required disabled>
+              <option value="">Odaberite vodiča</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -120,8 +142,11 @@
     <!-- ========== TOTAL + RESERVE ========== -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 border-top pt-4">
       <p class="fs-4 mb-0">Ukupna cijena: <strong><span id="ukupno"><%= new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(trip.basePrice) %></span> €</strong></p>
-      <a href="#" class="btn btn-dark btn-lg px-5">Rezerviraj <i class="bi bi-chevron-right"></i></a>
+      <button id="reserve-button" type="submit" class="btn btn-dark btn-lg px-5" disabled>
+        Rezerviraj <i class="bi bi-chevron-right"></i>
+      </button>
     </div>
+    </form>
 
   </main>
 
@@ -132,20 +157,51 @@
     const total = document.getElementById('ukupno');
     const dateSelect = document.getElementById('datum');
     const eventCapacity = document.getElementById('event-capacity');
+    const numPeople = document.getElementById('num-people');
+    const guideSelect = document.getElementById('event-guide');
+    const reserveButton = document.getElementById('reserve-button');
     const eventAddons = document.getElementById('event-addons');
     const tripId = <%- JSON.stringify(trip.id) %>;
     let activeAddonRequest = 0;
 
     function recalc() {
-      let sum = base;
-      document.querySelectorAll('[data-extra][aria-pressed="true"]').forEach(b => sum += Number(b.dataset.price));
-      total.textContent = sum;
+      const maxPeople = Number(numPeople.max) || 1;
+      const selectedPeople = Math.min(Math.max(Number(numPeople.value) || 1, 1), maxPeople);
+      if (!numPeople.disabled) numPeople.value = String(selectedPeople);
+
+      let sum = base * selectedPeople;
+      eventAddons.querySelectorAll('[data-addon-quantity]').forEach(input => {
+        const maxQuantity = Math.min(selectedPeople, Number(input.dataset.capacity));
+        const quantity = Math.min(Math.max(Number(input.value) || 0, 0), maxQuantity);
+        input.max = String(maxQuantity);
+        input.disabled = maxQuantity === 0;
+        input.value = String(quantity);
+        sum += Number(input.dataset.price) * quantity;
+      });
+
+      total.textContent = new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        .format(sum);
     }
 
     dateSelect.addEventListener('change', async () => {
       const requestId = ++activeAddonRequest;
       const eventId = dateSelect.value;
-      eventCapacity.textContent = dateSelect.selectedOptions[0]?.dataset.capacity ?? '—';
+      const selectedOption = dateSelect.selectedOptions[0];
+      const capacity = Number(selectedOption?.dataset.capacity ?? 0);
+      eventCapacity.textContent = eventId ? `${capacity} mjesta` : '—';
+      numPeople.disabled = !eventId || capacity === 0;
+      numPeople.max = String(capacity);
+      numPeople.value = capacity > 0
+        ? String(Math.min(Number(numPeople.value) || 1, capacity))
+        : '1';
+
+      guideSelect.replaceChildren(new Option('Odaberite vodiča', ''));
+      const guides = eventId ? JSON.parse(selectedOption.dataset.guides ?? '[]') : [];
+      for (const guide of guides) {
+        guideSelect.add(new Option(guide.name, String(guide.eventGuideId)));
+      }
+      guideSelect.disabled = !eventId || guides.length === 0;
+      reserveButton.disabled = guideSelect.disabled || capacity === 0;
 
       eventAddons.replaceChildren();
       recalc();
@@ -166,6 +222,7 @@
         const html = await response.text();
         if (requestId !== activeAddonRequest) return;
         eventAddons.innerHTML = html;
+        recalc();
       } catch (error) {
         if (requestId !== activeAddonRequest) return;
         console.error('Could not load event add-ons:', error);
@@ -173,15 +230,10 @@
       }
     });
 
-    document.addEventListener('click', event => {
-      const button = event.target instanceof Element ? event.target.closest('[data-extra]') : null;
-      if (!(button instanceof HTMLButtonElement)) return;
+    numPeople.addEventListener('input', recalc);
 
-      const on = button.getAttribute('aria-pressed') !== 'true';
-      button.setAttribute('aria-pressed', String(on));
-      button.textContent = on ? 'Ukloni' : 'Dodaj';
-      button.classList.toggle('btn-dark', !on);
-      button.classList.toggle('btn-outline-dark', on);
+    eventAddons.addEventListener('input', event => {
+      if (!(event.target instanceof HTMLInputElement) || !event.target.matches('[data-addon-quantity]')) return;
       recalc();
     });
   </script>

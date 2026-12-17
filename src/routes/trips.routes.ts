@@ -1,11 +1,12 @@
 import { Request, Response, Router } from "express";
-import { NotFoundError } from "../errors";
-import { addons } from "../model/addons.model";
+import { CapacityError, NotFoundError, StateError } from "../errors";
+import { addons, NewReservationAddon } from "../model/addons.model";
 import { events } from "../model/events.model";
 import { trips, NewTrip, TripActivityInput } from "../model/trips.model";
 import { activities } from "../model/activities.model";
 import { requireOrganizer } from "../middleware/authorization";
 import { parseActivity } from "./activities.routes";
+import { reservations } from "../model/reservations.model";
 
 const router: Router = Router();
 
@@ -175,6 +176,82 @@ router.get("/:id/events/:eventId/addons", async (req: Request, res: Response) =>
     }
 });
 
+router.post("/:id/reserve", async (req: Request, res: Response) => {
+    const tripId = Number(req.params.id);
+    if (!Number.isSafeInteger(tripId) || tripId <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    if (!req.session.user?.id) {
+        res.redirect(`/auth/login?returnTo=${encodeURIComponent(`/trips/${tripId}`)}`);
+        return;
+    }
+
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const eventId = typeof body.eventId === "string" ? Number(body.eventId) : NaN;
+    const numPeople = typeof body.numPeople === "string" ? Number(body.numPeople) : NaN;
+    const eventGuideId = typeof body.eventGuideId === "string" ? Number(body.eventGuideId) : NaN;
+    const rawAddonQuantities = body.addonQuantities;
+
+    if (
+        !Number.isSafeInteger(eventId) || eventId <= 0 ||
+        !Number.isSafeInteger(numPeople) || numPeople <= 0 ||
+        !Number.isSafeInteger(eventGuideId) || eventGuideId <= 0 ||
+        (rawAddonQuantities !== undefined &&
+            (!rawAddonQuantities || typeof rawAddonQuantities !== "object" || Array.isArray(rawAddonQuantities)))
+    ) {
+        res.redirect(`/trips/${tripId}?reservation=invalid`);
+        return;
+    }
+
+    const chosenAddons: NewReservationAddon[] = [];
+    for (const [rawId, rawQuantity] of Object.entries(rawAddonQuantities ?? {})) {
+        const eventAddonId = rawId.startsWith("id_") ? Number(rawId.slice(3)) : NaN;
+        const quantity = typeof rawQuantity === "string" ? Number(rawQuantity) : NaN;
+        if (
+            !Number.isSafeInteger(eventAddonId) || eventAddonId <= 0 ||
+            !Number.isSafeInteger(quantity) || quantity < 0
+        ) {
+            res.redirect(`/trips/${tripId}?reservation=invalid`);
+            return;
+        }
+        if (quantity > 0) {
+            chosenAddons.push({ eventAddonId, quantity });
+        }
+    }
+
+    try {
+        const eventOption = (await events.getUpcomingTripEvents(tripId))
+            .find(option => option.id === eventId);
+        if (
+            !eventOption ||
+            eventOption.capacity < numPeople ||
+            !eventOption.guides.some(guide => guide.eventGuideId === eventGuideId)
+        ) {
+            res.redirect(`/trips/${tripId}?reservation=unavailable`);
+            return;
+        }
+
+        const reservationId = await reservations.createReservation(
+            numPeople,
+            Number(req.session.user.id),
+            eventId,
+            eventGuideId,
+            chosenAddons
+        );
+        res.redirect(`/trips/${tripId}?reservation=created&id=${reservationId}`);
+    } catch (error) {
+        if (error instanceof NotFoundError || error instanceof CapacityError || error instanceof StateError) {
+            res.redirect(`/trips/${tripId}?reservation=unavailable`);
+            return;
+        }
+
+        console.error("Could not create reservation:", error);
+        res.redirect(`/trips/${tripId}?reservation=failed`);
+    }
+});
+
 router.get("/:id", async (req: Request, res: Response) => {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id <= 0) {
@@ -187,7 +264,11 @@ router.get("/:id", async (req: Request, res: Response) => {
             trips.getTrip(id),
             events.getUpcomingTripEvents(id),
         ]);
-        res.render("trip", { trip, eventOptions });
+        const reservationStatus = typeof req.query.reservation === "string"
+            ? req.query.reservation
+            : undefined;
+        const reservationId = typeof req.query.id === "string" ? req.query.id : undefined;
+        res.render("trip", { trip, eventOptions, reservationStatus, reservationId });
     } catch (error) {
         if (error instanceof NotFoundError) {
             res.sendStatus(404);

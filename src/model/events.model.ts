@@ -3,7 +3,7 @@ import { NotFoundError, RoleError } from '../errors'
 import { Trip, trips } from './trips.model'
 import { addons, EventAddon, NewAddon, NewEventAddon } from './addons.model'
 import { Pool, PoolClient } from 'pg'
-import { Role, User, users } from './users.model'
+import { User, users } from './users.model'
 
 export enum EventState {
     Hidden = "hidden",
@@ -74,7 +74,8 @@ export type TripEvents = {
 export type TripEventOption = {
     id : number,
     startDateTime : Date,
-    capacity : number
+    capacity : number,
+    guides : { eventGuideId : number, name : string }[]
 }
 
 function rowToEvent(row : EventRow, trip : Trip, availableAddons : EventAddon[], availableGuides : User[]) : Event {
@@ -95,6 +96,9 @@ class Events {
     // ===================================================EVENTS=============================================================
     // ======================================================================================================================
 
+    /**
+     * Checks whether an event with the id exists.
+    */
     async exists(id : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query<{id: number}>(`
             SELECT id
@@ -105,13 +109,21 @@ class Events {
         return response.rowCount != 0;
     }
 
-    async createEvent(
-        event : NewEvent,
+    /**
+     * Creates multiple events for a trip, including their available addons and guides.
+     * All events are created atomically.
+     * @returns Ids of the created events, in the same order as the input.
+     * @throws {NotFoundError} If the trip, addon, or guide is not found.
+     * @throws {RoleError} If a guide does not have the guide role.
+     * @throws {Error} If an event start date and time are in the past.
+    */
+    async createEvents(
+        eventDates : NewEvent[],
         tripId : number,
         availableAddons : NewEventAddon[],
         availableGuideIds : number[],
-        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, 'addonId'> }
-    ) : Promise<number> {
+        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, "addonId"> }
+    ) : Promise<number[]> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -119,40 +131,62 @@ class Events {
             if (!(await trips.exists(tripId, client))) {
                 throw new NotFoundError("Trip", tripId);
             }
-            if (event.startDateTime < new Date()) {
-                throw new Error("Start DateTime in the past.");
+
+            if (eventDates.length === 0) {
+                throw new Error("At least one event is required.");
+            }
+            for (const event of eventDates) {
+                if (!Number.isFinite(event.startDateTime.getTime()) || event.startDateTime <= new Date()) {
+                    throw new Error("Event start date and time must be in the future.");
+                }
+                if (!Number.isSafeInteger(event.capacity) || event.capacity <= 0) {
+                    throw new Error("Event capacity must be a positive integer.");
+                }
+                if (!Object.values(EventState).includes(event.state)) {
+                    throw new Error(`Unknown event state: ${event.state}`);
+                }
             }
 
-            let response = await client.query<{id : number}>(`
-                INSERT INTO events (startDateTime, capacity, tripId, stateId)
-                VALUES ($1, $2, $3, (SELECT id FROM eventStates WHERE LOWER(name) = LOWER($4)))
-                RETURNING id;
-            `,
-            [
-                event.startDateTime,
-                event.capacity,
-                tripId,
-                event.state
-            ]);
+            const newAddonId = newAddon
+                ? await addons.createAddon(newAddon.addon, client)
+                : undefined;
+            const eventIds: number[] = [];
 
-            let eventId = response.rows[0].id;
+            for (const event of eventDates) {
+                const response = await client.query<{id : number}>(`
+                    INSERT INTO events (startDateTime, capacity, tripId, stateId)
+                    VALUES ($1, $2, $3, (SELECT id FROM eventStates WHERE LOWER(name) = LOWER($4)))
+                    RETURNING id;
+                `,
+                [
+                    event.startDateTime,
+                    event.capacity,
+                    tripId,
+                    event.state
+                ]);
+                const eventId = response.rows[0].id;
+                eventIds.push(eventId);
 
-            if (newAddon) {
-                const addonId = await addons.createAddon(newAddon.addon, client);
-                await addons.addEventAddon(eventId, { ...newAddon.eventAddon, addonId }, client);
-            }
+                if (newAddon && newAddonId !== undefined) {
+                    await addons.addEventAddon(
+                        eventId,
+                        { ...newAddon.eventAddon, addonId: newAddonId },
+                        client
+                    );
+                }
 
-            for (const addon of availableAddons) {
-                await addons.addEventAddon(eventId, addon, client);
-            }
+                for (const addon of availableAddons) {
+                    await addons.addEventAddon(eventId, addon, client);
+                }
 
-            for (const guideId of availableGuideIds) {
-                await users.addEventGuide(eventId, guideId, client);
+                for (const guideId of availableGuideIds) {
+                    await users.addEventGuide(eventId, guideId, client);
+                }
             }
 
             await client.query('COMMIT');
 
-            return eventId;
+            return eventIds;
         }
         catch (err) {
             await client.query('ROLLBACK');
@@ -163,8 +197,31 @@ class Events {
         }
     }
 
-    async getEvent(id : number) : Promise<Event> {
-        let response = await pool.query<EventRow>(`
+    /**
+     * Creates a single event for a trip, including its available addons and guides.
+     * @returns Id of the created event.
+     */
+    async createEvent(
+        event : NewEvent,
+        tripId : number,
+        availableAddons : NewEventAddon[],
+        availableGuideIds : number[]
+    ) : Promise<number> {
+        const [eventId] = await this.createEvents(
+            [event],
+            tripId,
+            availableAddons,
+            availableGuideIds
+        );
+        return eventId;
+    }
+
+    /**
+     * Gets an event by id, including its trip, available addons and guides.
+     * @throws {NotFoundError} If the event is not found.
+    */
+    async getEvent(id : number, client : Pool | PoolClient = pool) : Promise<Event> {
+        let response = await client.query<EventRow>(`
             SELECT e.id, e.startDateTime, e.capacity, LOWER(s.name) AS state, e.tripId
             FROM events e
             JOIN eventStates s ON s.id = e.stateId
@@ -179,14 +236,18 @@ class Events {
         }
 
         let [trip, availableAddons, availableGuides] = await Promise.all([
-            trips.getTrip(response.rows[0].tripid),
-            addons.getEventAddons(id),
-            users.getEventGuides(id)
+            trips.getTrip(response.rows[0].tripid, client),
+            addons.getEventAddons(id, client),
+            users.getEventGuides(id, client)
         ]);
 
         return rowToEvent(response.rows[0], trip, availableAddons, availableGuides);
     }
 
+    /**
+     * Gets the ids of all events for a trip, ordered by start date and time.
+     * @throws {NotFoundError} If the trip is not found.
+    */
     async getTripEvents(tripId : number) : Promise<number[]> {
         if (!(await trips.exists(tripId))) {
             throw new NotFoundError("Trip", tripId);
@@ -205,29 +266,70 @@ class Events {
         return response.rows.map(row => row.id);
     }
 
+    /**
+     * Gets future scheduled events for a trip with their remaining capacity.
+     * @throws {NotFoundError} If the trip is not found.
+    */
     async getUpcomingTripEvents(tripId : number) : Promise<TripEventOption[]> {
         if (!(await trips.exists(tripId))) {
             throw new NotFoundError("Trip", tripId);
         }
 
-        let response = await pool.query<TripEventOption>(`
-            SELECT e.id, e.startDateTime AS "startDateTime", e.capacity
+        const response = await pool.query<TripEventOption>(`
+            SELECT
+                e.id,
+                e.startDateTime AS "startDateTime",
+                GREATEST(
+                    e.capacity - COALESCE(
+                        SUM(r.numPeople) FILTER (
+                            WHERE LOWER(rs.name) IN ('pending', 'confirmed')
+                        ),
+                        0
+                    ),
+                    0
+                )::integer AS capacity,
+                COALESCE(
+                    (
+                        SELECT json_agg(
+                            json_build_object(
+                                'eventGuideId', eg.id,
+                                'name', COALESCE(
+                                    NULLIF(TRIM(COALESCE(g.firstName, '') || ' ' || COALESCE(g.lastName, '')), ''),
+                                    g.username
+                                )
+                            )
+                            ORDER BY g.firstName NULLS LAST, g.lastName NULLS LAST, g.username
+                        )
+                        FROM eventGuides eg
+                        JOIN users g ON g.id = eg.guideId
+                        WHERE eg.eventId = e.id
+                        AND g.active = true
+                    ),
+                    '[]'::json
+                ) AS guides
             FROM events e
-            JOIN eventStates s ON s.id = e.stateId
+            JOIN eventStates es ON es.id = e.stateId
+            LEFT JOIN reservations r ON r.eventId = e.id
+            LEFT JOIN reservationStates rs ON rs.id = r.stateId
             WHERE e.tripId = $1
-            AND LOWER(s.name) = LOWER($2)
+            AND LOWER(es.name) = LOWER($2)
             AND e.startDateTime >= CURRENT_TIMESTAMP
+            GROUP BY e.id
             ORDER BY e.startDateTime, e.id;
         `, [tripId, EventState.Scheduled]);
 
         return response.rows;
     }
 
+    /**
+     * Gets events matching the provided filters, grouped by trip and paginated.
+     * @throws {Error} If the paging or sorting parameters are invalid.
+    */
     async getFilteredEvents(
         filter : EventFilter,
         page : number,
         pageSize : number,
-        sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending}
+        sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending},
     ) : Promise<TripEvents[]> {
 
             if (page <= 0 || pageSize <= 0 || 1000 < pageSize) {
@@ -244,7 +346,6 @@ class Events {
             let conditions : string[] = [];
 
             conditions.push("t.active = true");
-            conditions.push("LOWER(s.name) = 'scheduled'");
 
             if (filter.nameContains) {
                 params.push("%" + filter.nameContains + "%");
@@ -287,9 +388,7 @@ class Events {
                 params.push(filter.states.map(state => (state as string).toLowerCase()));
                 conditions.push(`LOWER(s.name) = ANY($${paramIndex++}::varchar[])`)
 
-                if (filter.states.includes(EventState.Scheduled)) {
-                    conditions.push("e.startDateTime >= CURRENT_TIMESTAMP");
-                }
+                conditions.push(`(LOWER(s.name) <> 'scheduled' OR e.startDateTime >= CURRENT_TIMESTAMP)`);
             }
 
             params.push(pageSize); // LIMIT
@@ -313,11 +412,11 @@ class Events {
             return response.rows;
     }
 
+    /**
+     * Updates an existing event.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async editEvent(event : EditEvent) : Promise<void> {
-        if (event.startDateTime < new Date()) {
-            throw new Error("Start DateTime in the past.");
-        }
-
         let response = await pool.query(`
             UPDATE events
             SET
@@ -338,11 +437,15 @@ class Events {
         }
     }
 
+    /**
+     * Gets the current state of an event.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async getEventState(eventId : number, client : Pool | PoolClient = pool) : Promise<EventState> {
         let response = await client.query<{state : string}>(
             `SELECT LOWER(s.name) state
             FROM events e
-            JOIN eventStates ON e.stateId = s.id
+            JOIN eventStates s ON e.stateId = s.id
             WHERE e.id = $1`,
             [eventId]
         );
@@ -354,8 +457,12 @@ class Events {
         return response.rows[0].state as EventState;
     }
 
-    async setEventState(eventId : number, state : EventState) : Promise<void> {
-        let response = await pool.query(`
+    /**
+     * Updates the state of an event.
+     * @throws {NotFoundError} If the event is not found.
+    */
+    async setEventState(eventId : number, state : EventState, client : Pool | PoolClient = pool) : Promise<void> {
+        let response = await client.query(`
             UPDATE events
             SET
                 stateId = (SELECT id FROM eventStates where LOWER(name) = LOWER($2))
@@ -371,6 +478,10 @@ class Events {
         }
     }
 
+    /**
+     * Gets the remaining capacity of an event, counting pending and confirmed reservations.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async getRemainingEventCapacity(eventId : number, client : Pool | PoolClient = pool) : Promise<number> {
         let response = await client.query<{reserved : number, capacity : number}>(`
             SELECT 
