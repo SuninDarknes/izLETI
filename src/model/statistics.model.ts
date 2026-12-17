@@ -195,7 +195,7 @@ function toCsv(header : string[], rows : unknown[][], delimiter : string) : stri
 class Statistic {
 
     /**
-     * Broj rezervacija i ukupan broj osoba, po datumu nastanka rezervacije.
+     * Broj rezervacija i zbroj osoba po rezervacijama, po datumu dogadaja.
      * Otkazane i odbijene rezervacije se ne broje.
      */
     async getReservationCount(range : DateRange = {}, groupBy? : Grouping) : Promise<ReservationCount> {
@@ -208,8 +208,8 @@ class Statistic {
                     COALESCE(SUM(numPeople), 0) AS people
                 FROM ReservationTotals
                 WHERE LOWER(reservationState) = ANY($3::varchar[])
-                  AND ($1::timestamp IS NULL OR reservedAt >= $1)
-                  AND ($2::timestamp IS NULL OR reservedAt <= $2);
+                  AND ($1::timestamp IS NULL OR eventStart >= $1)
+                  AND ($2::timestamp IS NULL OR eventStart <= $2);
             `, [from, to, OCCUPYING_STATES]);
 
             return {
@@ -220,13 +220,13 @@ class Statistic {
 
         let response = await pool.query<{periodstart : Date, reservations : string, people : string}>(`
             SELECT
-                DATE_TRUNC($4, reservedAt) AS periodStart,
+                DATE_TRUNC($4, eventStart) AS periodStart,
                 COUNT(*) AS reservations,
                 COALESCE(SUM(numPeople), 0) AS people
             FROM ReservationTotals
             WHERE LOWER(reservationState) = ANY($3::varchar[])
-              AND ($1::timestamp IS NULL OR reservedAt >= $1)
-              AND ($2::timestamp IS NULL OR reservedAt <= $2)
+              AND ($1::timestamp IS NULL OR eventStart >= $1)
+              AND ($2::timestamp IS NULL OR eventStart <= $2)
             GROUP BY 1
             ORDER BY 1;
         `, [from, to, OCCUPYING_STATES, checkGrouping(groupBy)]);
