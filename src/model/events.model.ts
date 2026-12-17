@@ -3,7 +3,7 @@ import { NotFoundError, RoleError } from '../errors'
 import { Trip, trips } from './trips.model'
 import { addons, EventAddon, NewAddon, NewEventAddon } from './addons.model'
 import { Pool, PoolClient } from 'pg'
-import { Role, User, users } from './users.model'
+import { User, users } from './users.model'
 
 export enum EventState {
     Hidden = "hidden",
@@ -95,6 +95,9 @@ class Events {
     // ===================================================EVENTS=============================================================
     // ======================================================================================================================
 
+    /**
+     * Checks whether an event with the id exists.
+    */
     async exists(id : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query<{id: number}>(`
             SELECT id
@@ -105,39 +108,13 @@ class Events {
         return response.rowCount != 0;
     }
 
-    async createEvent(
-        event : NewEvent,
-        tripId : number,
-        availableAddons : NewEventAddon[],
-        availableGuideIds : number[],
-        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, 'addonId'> }
-    ) : Promise<number> {
-        const [eventId] = await this.createEvents(
-            [event],
-            tripId,
-            availableAddons,
-            availableGuideIds,
-            newAddon
-        );
-        return eventId;
-    }
-
-    async createEvents(
-        eventDates : NewEvent[],
-        tripId : number,
-        availableAddons : NewEventAddon[],
-        availableGuideIds : number[],
-        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, 'addonId'> }
-    ) : Promise<number[]> {
-        const dateTimes = eventDates.map(event => event.startDateTime.getTime());
-        if (
-            eventDates.length === 0 ||
-            dateTimes.some(dateTime => !Number.isFinite(dateTime) || dateTime <= Date.now()) ||
-            new Set(dateTimes).size !== dateTimes.length
-        ) {
-            throw new Error("Events must have unique future start times.");
-        }
-
+    /**
+     * Creates a new event for a trip, including its available addons and guides.
+     * @returns Id of the created event.
+     * @throws {NotFoundError} If the trip is not found.
+     * @throws {Error} If the event start date and time are in the past.
+    */
+    async createEvent(event : NewEvent, tripId : number, availableAddons : NewEventAddon[], availableGuideIds : number[]) : Promise<number> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -195,6 +172,10 @@ class Events {
         }
     }
 
+    /**
+     * Gets an event by id, including its trip, available addons and guides.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async getEvent(id : number, client : Pool | PoolClient = pool) : Promise<Event> {
         let response = await client.query<EventRow>(`
             SELECT e.id, e.startDateTime, e.capacity, LOWER(s.name) AS state, e.tripId
@@ -219,6 +200,10 @@ class Events {
         return rowToEvent(response.rows[0], trip, availableAddons, availableGuides);
     }
 
+    /**
+     * Gets the ids of all events for a trip, ordered by start date and time.
+     * @throws {NotFoundError} If the trip is not found.
+    */
     async getTripEvents(tripId : number) : Promise<number[]> {
         if (!(await trips.exists(tripId))) {
             throw new NotFoundError("Trip", tripId);
@@ -237,38 +222,10 @@ class Events {
         return response.rows.map(row => row.id);
     }
 
-    async getUpcomingTripEvents(tripId : number) : Promise<TripEventOption[]> {
-        if (!(await trips.exists(tripId))) {
-            throw new NotFoundError("Trip", tripId);
-        }
-
-        let response = await pool.query<TripEventOption>(`
-            SELECT
-                e.id,
-                e.startDateTime AS "startDateTime",
-                GREATEST(
-                    e.capacity - COALESCE(
-                        SUM(r.numPeople) FILTER (
-                            WHERE LOWER(rs.name) IN ('pending', 'confirmed')
-                        ),
-                        0
-                    ),
-                    0
-                )::integer AS capacity
-            FROM events e
-            JOIN eventStates s ON s.id = e.stateId
-            LEFT JOIN reservations r ON r.eventId = e.id
-            LEFT JOIN reservationStates rs ON rs.id = r.stateId
-            WHERE e.tripId = $1
-            AND LOWER(s.name) = LOWER($2)
-            AND e.startDateTime >= CURRENT_TIMESTAMP
-            GROUP BY e.id
-            ORDER BY e.startDateTime, e.id;
-        `, [tripId, EventState.Scheduled]);
-
-        return response.rows;
-    }
-
+    /**
+     * Gets events matching the provided filters, grouped by trip and paginated.
+     * @throws {Error} If the paging or sorting parameters are invalid.
+    */
     async getFilteredEvents(
         filter : EventFilter,
         page : number,
@@ -356,6 +313,10 @@ class Events {
             return response.rows;
     }
 
+    /**
+     * Updates an existing event.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async editEvent(event : EditEvent) : Promise<void> {
         let response = await pool.query(`
             UPDATE events
@@ -377,6 +338,10 @@ class Events {
         }
     }
 
+    /**
+     * Gets the current state of an event.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async getEventState(eventId : number, client : Pool | PoolClient = pool) : Promise<EventState> {
         let response = await client.query<{state : string}>(
             `SELECT LOWER(s.name) state
@@ -393,6 +358,10 @@ class Events {
         return response.rows[0].state as EventState;
     }
 
+    /**
+     * Updates the state of an event.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async setEventState(eventId : number, state : EventState, client : Pool | PoolClient = pool) : Promise<void> {
         let response = await client.query(`
             UPDATE events
@@ -410,6 +379,10 @@ class Events {
         }
     }
 
+    /**
+     * Gets the remaining capacity of an event, counting pending and confirmed reservations.
+     * @throws {NotFoundError} If the event is not found.
+    */
     async getRemainingEventCapacity(eventId : number, client : Pool | PoolClient = pool) : Promise<number> {
         let response = await client.query<{reserved : number, capacity : number}>(`
             SELECT 

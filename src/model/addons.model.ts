@@ -209,6 +209,9 @@ class Addons {
     // ================================================EVENT ADDONS==========================================================
     // ======================================================================================================================
 
+    /**
+    * Checks whether an event addon with the id exists for the given event.
+    */
     async eventAddonExists(eventAddonId : number, eventId : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query<{id: number}>(`
             SELECT id
@@ -220,6 +223,10 @@ class Addons {
         return response.rowCount != 0;
     }
 
+    /**
+    * Adds an addon to an event, making it available for reservations.
+    * @throws {NotFoundError} If the event or the addon is not found.
+    */
     async addEventAddon(eventId : number, addon : NewEventAddon, client : Pool | PoolClient = pool) : Promise<void>{
         if (!(await events.exists(eventId, client))) {
             throw new NotFoundError("Event", eventId);
@@ -287,6 +294,9 @@ class Addons {
     // =============================================RESERVATION ADDONS=======================================================
     // ======================================================================================================================
 
+    /**
+    * Checks whether a reservation addon with the id exists for the given reservation.
+    */
     async reservationAddonExists(reservationAddonId : number, reservationId : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query<{id: number}>(`
             SELECT id
@@ -298,6 +308,10 @@ class Addons {
         return response.rowCount != 0;
     }
 
+    /**
+    * Adds an event addon to a reservation.
+    * @throws {NotFoundError} If the reservation is not found, or the event addon is inactive or doesn't belong to the reservation's event.
+    */
     async addReservationAddon(reservationId : number, addon : NewReservationAddon, client : Pool | PoolClient = pool) : Promise<void>{
         if (!Number.isSafeInteger(addon.quantity) || addon.quantity <= 0) {
             throw new RangeError("Event addon quantity must be a positive integer.");
@@ -350,6 +364,11 @@ class Addons {
         ]);
     }
 
+    /**
+    * Gets all active addons chosen in a reservation, sorted alphabetically by addon name.
+    * @returns Array of reservation addons, or an empty array if none were chosen.
+    * @throws {NotFoundError} If the reservation is not found.
+    */
     async getReservationAddons(reservationId : number, client : Pool | PoolClient = pool) : Promise<ReservationAddon[]> {
         if (!(await reservations.exists(reservationId))) {
             throw new NotFoundError("Reservation", reservationId);
@@ -373,6 +392,10 @@ class Addons {
         return response.rows.map(rowToReservationAddon);
     }
 
+    /**
+    * Removes all addons from a reservation.
+    * @throws {NotFoundError} If the reservation is not found.
+    */
     async deleteReservationAddons(reservationId : number, client : Pool | PoolClient = pool) : Promise<void> {
         if (!(await reservations.exists(reservationId, client))) {
             throw new NotFoundError("Reservation", reservationId);
@@ -384,6 +407,10 @@ class Addons {
         `, [reservationId]);
     }
 
+    /**
+    * Gets how many units of an event addon are still available, counting only pending and confirmed reservations.
+    * @throws {NotFoundError} If the event addon is not found.
+    */
     async getRemainingAddonCapacity(eventAddonId : number, client : Pool | PoolClient = pool) : Promise<number> {
         let response = await client.query<{reserved : number, capacity : number}>(`
             SELECT 
