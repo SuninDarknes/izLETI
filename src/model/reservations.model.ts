@@ -218,7 +218,7 @@ class Reservations {
         }
     }
 
-    async getUserReservations(userId : number) {
+    async getUserReservations(userId : number) : Promise<Reservation[]> {
         if (!(await users.exists(userId))) {
             throw new NotFoundError("User", userId);
         }
@@ -226,7 +226,8 @@ class Reservations {
         let response = await pool.query<{id: number}>(`
             SELECT r.id
             FROM reservations r
-            WHERE r.userId = $1;
+            WHERE r.userId = $1
+            ORDER BY r.createdAt DESC, r.id DESC;
         `, [userId]);
 
         return Promise.all(response.rows.map((row) => this.getReservation(row.id)));

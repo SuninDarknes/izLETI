@@ -20,6 +20,7 @@
                 id="addon-quantity-<%= addon.id %>"
                 class="form-control"
                 type="number"
+                name="addonQuantities[id_<%= addon.id %>]"
                 min="0"
                 max="<%= addon.remainingCapacity %>"
                 step="1"

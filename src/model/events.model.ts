@@ -74,7 +74,8 @@ export type TripEvents = {
 export type TripEventOption = {
     id : number,
     startDateTime : Date,
-    capacity : number
+    capacity : number,
+    guides : { eventGuideId : number, name : string }[]
 }
 
 function rowToEvent(row : EventRow, trip : Trip, availableAddons : EventAddon[], availableGuides : User[]) : Event {
@@ -109,12 +110,20 @@ class Events {
     }
 
     /**
-     * Creates a new event for a trip, including its available addons and guides.
-     * @returns Id of the created event.
-     * @throws {NotFoundError} If the trip is not found.
-     * @throws {Error} If the event start date and time are in the past.
+     * Creates multiple events for a trip, including their available addons and guides.
+     * All events are created atomically.
+     * @returns Ids of the created events, in the same order as the input.
+     * @throws {NotFoundError} If the trip, addon, or guide is not found.
+     * @throws {RoleError} If a guide does not have the guide role.
+     * @throws {Error} If an event start date and time are in the past.
     */
-    async createEvent(event : NewEvent, tripId : number, availableAddons : NewEventAddon[], availableGuideIds : number[]) : Promise<number> {
+    async createEvents(
+        eventDates : NewEvent[],
+        tripId : number,
+        availableAddons : NewEventAddon[],
+        availableGuideIds : number[],
+        newAddon? : { addon : NewAddon, eventAddon : Omit<NewEventAddon, "addonId"> }
+    ) : Promise<number[]> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -122,6 +131,22 @@ class Events {
             if (!(await trips.exists(tripId, client))) {
                 throw new NotFoundError("Trip", tripId);
             }
+
+            if (eventDates.length === 0) {
+                throw new Error("At least one event is required.");
+            }
+            for (const event of eventDates) {
+                if (!Number.isFinite(event.startDateTime.getTime()) || event.startDateTime <= new Date()) {
+                    throw new Error("Event start date and time must be in the future.");
+                }
+                if (!Number.isSafeInteger(event.capacity) || event.capacity <= 0) {
+                    throw new Error("Event capacity must be a positive integer.");
+                }
+                if (!Object.values(EventState).includes(event.state)) {
+                    throw new Error(`Unknown event state: ${event.state}`);
+                }
+            }
+
             const newAddonId = newAddon
                 ? await addons.createAddon(newAddon.addon, client)
                 : undefined;
@@ -173,6 +198,25 @@ class Events {
     }
 
     /**
+     * Creates a single event for a trip, including its available addons and guides.
+     * @returns Id of the created event.
+     */
+    async createEvent(
+        event : NewEvent,
+        tripId : number,
+        availableAddons : NewEventAddon[],
+        availableGuideIds : number[]
+    ) : Promise<number> {
+        const [eventId] = await this.createEvents(
+            [event],
+            tripId,
+            availableAddons,
+            availableGuideIds
+        );
+        return eventId;
+    }
+
+    /**
      * Gets an event by id, including its trip, available addons and guides.
      * @throws {NotFoundError} If the event is not found.
     */
@@ -220,6 +264,61 @@ class Events {
         ]);
 
         return response.rows.map(row => row.id);
+    }
+
+    /**
+     * Gets future scheduled events for a trip with their remaining capacity.
+     * @throws {NotFoundError} If the trip is not found.
+    */
+    async getUpcomingTripEvents(tripId : number) : Promise<TripEventOption[]> {
+        if (!(await trips.exists(tripId))) {
+            throw new NotFoundError("Trip", tripId);
+        }
+
+        const response = await pool.query<TripEventOption>(`
+            SELECT
+                e.id,
+                e.startDateTime AS "startDateTime",
+                GREATEST(
+                    e.capacity - COALESCE(
+                        SUM(r.numPeople) FILTER (
+                            WHERE LOWER(rs.name) IN ('pending', 'confirmed')
+                        ),
+                        0
+                    ),
+                    0
+                )::integer AS capacity,
+                COALESCE(
+                    (
+                        SELECT json_agg(
+                            json_build_object(
+                                'eventGuideId', eg.id,
+                                'name', COALESCE(
+                                    NULLIF(TRIM(COALESCE(g.firstName, '') || ' ' || COALESCE(g.lastName, '')), ''),
+                                    g.username
+                                )
+                            )
+                            ORDER BY g.firstName NULLS LAST, g.lastName NULLS LAST, g.username
+                        )
+                        FROM eventGuides eg
+                        JOIN users g ON g.id = eg.guideId
+                        WHERE eg.eventId = e.id
+                        AND g.active = true
+                    ),
+                    '[]'::json
+                ) AS guides
+            FROM events e
+            JOIN eventStates es ON es.id = e.stateId
+            LEFT JOIN reservations r ON r.eventId = e.id
+            LEFT JOIN reservationStates rs ON rs.id = r.stateId
+            WHERE e.tripId = $1
+            AND LOWER(es.name) = LOWER($2)
+            AND e.startDateTime >= CURRENT_TIMESTAMP
+            GROUP BY e.id
+            ORDER BY e.startDateTime, e.id;
+        `, [tripId, EventState.Scheduled]);
+
+        return response.rows;
     }
 
     /**

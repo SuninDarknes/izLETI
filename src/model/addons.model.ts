@@ -52,14 +52,18 @@ export type NewReservationAddon = {
 
 export type ReservationAddon = NewReservationAddon & {
     id : number,
-    reservationId : number
+    reservationId : number,
+    name : string,
+    price : number
 }
 
 type ReservationAddonRow = {
     id : number,
     quantity : number,
     eventaddonid : number,
-    reservationid : number
+    reservationid : number,
+    name : string,
+    price : string
 }
 
 function rowToAddon(row : AddonRow) : Addon {
@@ -87,7 +91,9 @@ function rowToReservationAddon(row : ReservationAddonRow) : ReservationAddon {
         id : row.id,
         quantity : row.quantity,
         eventAddonId : row.eventaddonid,
-        reservationId : row.reservationid
+        reservationId : row.reservationid,
+        name : row.name,
+        price : +row.price
     };
 }
 
@@ -365,28 +371,28 @@ class Addons {
     }
 
     /**
-    * Gets all active addons chosen in a reservation, sorted alphabetically by addon name.
+    * Gets all addons chosen in a reservation, sorted alphabetically by addon name.
     * @returns Array of reservation addons, or an empty array if none were chosen.
     * @throws {NotFoundError} If the reservation is not found.
     */
     async getReservationAddons(reservationId : number, client : Pool | PoolClient = pool) : Promise<ReservationAddon[]> {
-        if (!(await reservations.exists(reservationId))) {
+        if (!(await reservations.exists(reservationId, client))) {
             throw new NotFoundError("Reservation", reservationId);
         }
 
         let response = await client.query<ReservationAddonRow>(`
             SELECT
                 ra.id,
-                ra.quantity
+                ra.quantity,
                 ea.id AS eventAddonId,
-                ra.reservationId
-            JOIN reservationAddon ra
+                ra.reservationId,
+                a.name,
+                ea.price
+            FROM reservationAddon ra
             JOIN eventAddons ea ON ra.eventAddonId = ea.id
             JOIN addons a ON ea.addonId = a.id
             WHERE ra.reservationId = $1
-            AND ea.active = true
-            AND a.active = true
-            ORDER BY a.name;
+            ORDER BY a.name, ea.id;
         `, [reservationId]);
 
         return response.rows.map(rowToReservationAddon);
