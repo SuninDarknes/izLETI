@@ -141,18 +141,21 @@ class Users {
     }
 
     /**
-    * Gets an active user from the database by id
+    * Gets a user from the database by id.
+    * @param includeInactive - when true, deactivated users are returned too. Needed for
+    *                          historical records such as reservations, which must stay
+    *                          readable after the user who made them is deactivated.
     * @returns The user
-    * @throws {NotFoundError} If the user is not found or is inactive.
+    * @throws {NotFoundError} If the user is not found, or is inactive and includeInactive is false.
     */
-    async getUser(id : number, client : Pool | PoolClient = pool) : Promise<User> {
+    async getUser(id : number, client : Pool | PoolClient = pool, includeInactive : boolean = false) : Promise<User> {
         let response = await client.query<UserRow>(`
             SELECT *
             FROM users
             WHERE id = $1
-            AND active = true;
+            AND (active = true OR $2 = true);
         `,
-        [id]);
+        [id, includeInactive]);
         
         if (!response.rows[0]) {
             throw new NotFoundError("User", id);

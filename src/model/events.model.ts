@@ -1,5 +1,5 @@
 import pool from '../connect'
-import { NotFoundError, RoleError } from '../errors'
+import { NotFoundError, RoleError, StateError } from '../errors'
 import { Trip, trips } from './trips.model'
 import { addons, EventAddon, NewAddon, NewEventAddon } from './addons.model'
 import { Pool, PoolClient } from 'pg'
@@ -475,6 +475,95 @@ class Events {
 
         if (!response.rowCount) {
             throw new NotFoundError('Event', eventId);
+        }
+    }
+
+    /** Zakljucava dogadaj i vraca njegovo stanje. Baca ako je vec zavrsen ili otkazan. */
+    private async lockOpenEvent(eventId : number, client : PoolClient) : Promise<EventState> {
+        let locked = await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [eventId]);
+        if (!locked.rowCount) {
+            throw new NotFoundError('Event', eventId);
+        }
+
+        let state = await this.getEventState(eventId, client);
+        if (state === EventState.Cancelled || state === EventState.Completed) {
+            throw new StateError('Event', 'hidden, scheduled ili full', state);
+        }
+
+        return state;
+    }
+
+    /**
+    * Otkazuje dogadaj i sve njegove rezervacije koje jos drze mjesta.
+    * @returns Broj otkazanih rezervacija.
+    * @throws {NotFoundError} Ako dogadaj ne postoji.
+    * @throws {StateError} Ako je dogadaj vec otkazan ili zavrsen.
+    */
+    async cancelEvent(eventId : number) : Promise<number> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await this.lockOpenEvent(eventId, client);
+
+            let response = await client.query(`
+                UPDATE reservations
+                SET stateId = (SELECT id FROM reservationStates WHERE LOWER(name) = 'cancelled')
+                WHERE eventId = $1
+                AND stateId IN (SELECT id FROM reservationStates WHERE LOWER(name) IN ('pending', 'confirmed'));
+            `, [eventId]);
+
+            await this.setEventState(eventId, EventState.Cancelled, client);
+            await client.query('COMMIT');
+
+            return response.rowCount ?? 0;
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        }
+        finally {
+            client.release();
+        }
+    }
+
+    /**
+    * Oznacava dogadaj odrzanim. Potvrdene rezervacije postaju zavrsene, a one koje
+    * su ostale nepotvrdene odbijaju se jer se vise ne mogu potvrditi.
+    * @returns Broj zavrsenih i broj odbijenih rezervacija.
+    * @throws {NotFoundError} Ako dogadaj ne postoji.
+    * @throws {StateError} Ako je dogadaj vec otkazan ili zavrsen.
+    */
+    async completeEvent(eventId : number) : Promise<{completed : number, rejected : number}> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await this.lockOpenEvent(eventId, client);
+
+            let completed = await client.query(`
+                UPDATE reservations
+                SET stateId = (SELECT id FROM reservationStates WHERE LOWER(name) = 'completed')
+                WHERE eventId = $1
+                AND stateId = (SELECT id FROM reservationStates WHERE LOWER(name) = 'confirmed');
+            `, [eventId]);
+
+            let rejected = await client.query(`
+                UPDATE reservations
+                SET stateId = (SELECT id FROM reservationStates WHERE LOWER(name) = 'rejected')
+                WHERE eventId = $1
+                AND stateId = (SELECT id FROM reservationStates WHERE LOWER(name) = 'pending');
+            `, [eventId]);
+
+            await this.setEventState(eventId, EventState.Completed, client);
+            await client.query('COMMIT');
+
+            return { completed : completed.rowCount ?? 0, rejected : rejected.rowCount ?? 0 };
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        }
+        finally {
+            client.release();
         }
     }
 
