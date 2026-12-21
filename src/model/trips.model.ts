@@ -50,6 +50,18 @@ export type Tag = {
     name : string
 }
 
+/** Izlet kako se prikazuje u popisu: bez aktivnosti, ali s brojem aktivnosti i oznakama. */
+export type TripListItem = EditTrip & {
+    createdAt : Date,
+    activityCount : number,
+    tags : Tag[]
+}
+
+type TripListRow = TripRow & {
+    activitycount : number,
+    tags : Tag[]
+}
+
 export type NewTag = {
     name : string
 }
@@ -88,6 +100,71 @@ class Trips {
         `, [id]);
 
         return response.rowCount != 0;
+    }
+
+        /**
+     * Gets active trips for the trip list page, filtered and paged
+     * Every filter is optional -> undefined means "do not filter by this"
+     * @param page - Page number, starting at 1
+     * @param pageSize - Number of trips per page (1-1000)
+     * @param nameContains - Part of the trip name (case-insensitive)
+     * @param tagId - Only trips that have this tag
+     * @param maxPrice - Only trips with basePrice less than or equal to this
+     * @returns Trips with their tags and number of active activities
+     */
+    async filterTrips(
+        page : number,
+        pageSize : number,
+        nameContains? : string,
+        tagId? : number,
+        maxPrice? : number
+    ) : Promise<TripListItem[]> {
+        if (page <= 0 || pageSize <= 0 || 1000 < pageSize) {
+            throw new Error('Invalid paging parameters');
+        }
+
+        let response = await pool.query<TripListRow>(`
+            SELECT t.*,
+                (
+                    SELECT COUNT(*)::int
+                    FROM tripActivity ta
+                    JOIN activities a ON a.id = ta.activityId
+                    WHERE ta.tripId = t.id
+                    AND a.active = true
+                ) AS activityCount,
+                COALESCE((
+                    SELECT json_agg(json_build_object('id', tg.id, 'name', tg.name) ORDER BY tg.name)
+                    FROM tripTag tt
+                    JOIN tripTags tg ON tg.id = tt.tagId
+                    WHERE tt.tripId = t.id
+                    AND tg.active = true
+                ), '[]'::json) AS tags
+            FROM trips t
+            WHERE t.active = true
+            AND ($1::text IS NULL OR t.name ILIKE ('%' || $1 || '%'))
+            AND ($2::integer IS NULL OR EXISTS (
+                SELECT 1
+                FROM tripTag tt
+                WHERE tt.tripId = t.id
+                AND tt.tagId = $2
+            ))
+            AND ($3::numeric IS NULL OR t.basePrice <= $3)
+            ORDER BY t.name, t.id
+            LIMIT $4
+            OFFSET $5;
+        `,
+        [
+            nameContains ?? null,
+            tagId ?? null,
+            maxPrice ?? null,
+            pageSize,
+            (page - 1) * pageSize
+        ]);
+
+        return response.rows.map(row => {
+            const { activities: _, ...trip } = rowToTrip(row, [], row.tags);
+            return { ...trip, activityCount : row.activitycount };
+        });
     }
 
     async getActiveTripOptions() : Promise<TripOption[]> {

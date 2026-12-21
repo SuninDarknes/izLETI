@@ -141,8 +141,34 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
     }
 });
 
-router.get("/", (req: Request, res: Response) => {
-    res.render("trips");
+// ===================== POPIS IZLETA =====================
+
+router.get("/", async (req: Request, res: Response) => {
+    const q = str(req.query.q);
+    const tagIdValue = num(req.query.tagId);
+    const tagId = Number.isSafeInteger(tagIdValue) && tagIdValue > 0 ? tagIdValue : undefined;
+    const maxPriceValue = num(req.query.maxPrice);
+    const maxPrice = Number.isFinite(maxPriceValue) && maxPriceValue >= 0 ? maxPriceValue : undefined;
+
+    try {
+        const [tripList, tags] = await Promise.all([
+            trips.filterTrips(1, 100, q || undefined, tagId, maxPrice),
+            trips.getTags(),
+        ]);
+
+        res.render("trips", {
+            trips: tripList,
+            tags,
+            query: {
+                q,
+                tagId: tagId ?? null,
+                maxPrice: maxPrice ?? "",
+            },
+        });
+    } catch (error) {
+        console.error("Could not load trips:", error);
+        res.status(500).send("Could not load trips.");
+    }
 });
 
 router.get("/:id/events/:eventId/addons", async (req: Request, res: Response) => {
