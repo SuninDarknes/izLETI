@@ -1,0 +1,5 @@
+/* Filteri događaja i kartice koriste isti Bootstrap stil kao popis aktivnosti. */
+.events-tag-options { max-height: 190px; overflow-y: auto; }
+.events-card-image { background: #dedede; min-height: 160px; }
+.events-card-image i { font-size: 4rem; color: #b9b9b9; }
+.min-w-0 { min-width: 0; }

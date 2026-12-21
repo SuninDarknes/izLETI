@@ -5,6 +5,7 @@ import { requireOrganizer } from "../middleware/authorization";
 import { User, users } from "../model/users.model";
 import { addons, Addon, NewAddon, NewEventAddon } from "../model/addons.model";
 import { trips, TripOption } from "../model/trips.model";
+import { activities } from "../model/activities.model";
 
 const router: Router = Router();
 
@@ -93,37 +94,166 @@ function renderEventForm(
     });
 }
 
-const num = (v: unknown) =>
-    typeof v === "string" && v !== "" && !isNaN(Number(v)) ? Number(v) : undefined;
-const date = (v: unknown) =>
-    typeof v === "string" && v !== "" ? new Date(v) : undefined;
+// GET filtri namjerno koriste samo podatke koji postoje u bazi.
+// Neispravan unos vraća 400 umjesto neuspješnog SQL upita.
+function queryString(value: unknown): string {
+    return typeof value === "string" ? value.trim() : "";
+}
+
+function parseFilterDate(value: string, lastDay = false): Date | undefined {
+    if (!value) return undefined;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+    const result = new Date(value + (lastDay ? "T23:59:59.999" : "T00:00:00"));
+    const [year, month, day] = value.split("-").map(Number);
+    if (Number.isNaN(result.getTime()) || result.getFullYear() !== year ||
+        result.getMonth() + 1 !== month || result.getDate() !== day) return undefined;
+    return result;
+}
+
+function parseOptionalMoney(value: string): number | undefined {
+    if (!value) return undefined;
+    const result = Number(value);
+    return Number.isFinite(result) && result >= 0 ? result : undefined;
+}
 
 router.get("/", async (req: Request, res: Response) => {
     const q = req.query;
-    const tripEvents = await events.getFilteredEvents(
-        {
-            nameContains: typeof q.q === "string" && q.q !== "" ? q.q : undefined,
-            dateFrom: date(q.from),
-            dateTo: date(q.to),
-            priceFrom: num(q.priceFrom),
-            priceTo: num(q.priceTo),
-            states: [EventState.Scheduled],
-        },
-        1,
-        50,
-        { ordering: EventOrdering.byDate, direction: SortDirection.Ascending }
-    );
+    const values = {
+        q: queryString(q.q),
+        location: queryString(q.location),
+        meetingPoint: queryString(q.meetingPoint),
+        categoryId: queryString(q.categoryId),
+        guideId: queryString(q.guideId),
+        durationFrom: queryString(q.durationFrom),
+        durationTo: queryString(q.durationTo),
+        from: queryString(q.from),
+        to: queryString(q.to),
+        people: queryString(q.people),
+        priceFrom: queryString(q.priceFrom),
+        priceTo: queryString(q.priceTo),
+        tagIds: (Array.isArray(q.tagIds) ? q.tagIds : q.tagIds ? [q.tagIds] : [])
+            .filter((value): value is string => typeof value === "string"),
+        sort: queryString(q.sort) || "date",
+    };
 
-    const list = await Promise.all(
-        tripEvents.map(async ({ eventIds, eventDates }) => ({
-            ...await events.getEvent(eventIds[0]),
-            eventDates,
-        }))
-    );
-    const isOrganizer = req.session.user?.id
-        ? await users.isOrganizer(Number(req.session.user.id))
-        : false;
-    res.render("events", { events: list, query: q, isOrganizer });
+    const [tags, categories, guides, meetingPoints, isOrganizer] = await Promise.all([
+        trips.getTags(),
+        activities.getCategories(),
+        users.getGuides(),
+        events.getMeetingPoints(),
+        req.session.user?.id
+            ? users.isOrganizer(Number(req.session.user.id))
+            : Promise.resolve(false),
+    ]);
+
+    const from = parseFilterDate(values.from);
+    const to = parseFilterDate(values.to, true);
+    const priceFrom = parseOptionalMoney(values.priceFrom);
+    const priceTo = parseOptionalMoney(values.priceTo);
+    const people = values.people ? Number(values.people) : undefined;
+    const categoryId = values.categoryId ? Number(values.categoryId) : undefined;
+    const guideId = values.guideId ? Number(values.guideId) : undefined;
+    const durationFrom = values.durationFrom ? Number(values.durationFrom) : undefined;
+    const durationTo = values.durationTo ? Number(values.durationTo) : undefined;
+    const meetingPointOption = meetingPoints.find(point => point.value === values.meetingPoint);
+    const meetingPoint = meetingPointOption
+        ? (() => {
+            const [latitude, longitude] = meetingPointOption.value.split(',').map(Number);
+            return {latitude, longitude};
+        })()
+        : undefined;
+    const ids = [...new Set(values.tagIds.map(Number))];
+    const sortOptions: Record<string, { ordering: EventOrdering; direction: SortDirection }> = {
+        date: { ordering: EventOrdering.byDate, direction: SortDirection.Ascending },
+        priceAsc: { ordering: EventOrdering.byPrice, direction: SortDirection.Ascending },
+        priceDesc: { ordering: EventOrdering.byPrice, direction: SortDirection.Descending },
+        name: { ordering: EventOrdering.byName, direction: SortDirection.Ascending },
+        durationAsc: { ordering: EventOrdering.byDuration, direction: SortDirection.Ascending },
+        durationDesc: { ordering: EventOrdering.byDuration, direction: SortDirection.Descending },
+    };
+    const pageRaw = queryString(q.page);
+    const page = pageRaw ? Number(pageRaw) : 1;
+
+    let error: string | null = null;
+    if (values.q.length > 150 || values.location.length > 150) {
+        error = "Naziv i lokacija smiju imati najviše 150 znakova.";
+    } else if ((values.from && !from) || (values.to && !to) || (from && to && from > to)) {
+        error = "Provjerite odabrano razdoblje.";
+    } else if ((values.priceFrom && priceFrom === undefined) ||
+               (values.priceTo && priceTo === undefined) ||
+               (priceFrom !== undefined && priceTo !== undefined && priceFrom > priceTo)) {
+        error = "Provjerite raspon cijena.";
+    } else if (values.people && (!Number.isSafeInteger(people) || (people ?? 0) < 1)) {
+        error = "Broj osoba mora biti pozitivan cijeli broj.";
+    } else if (values.categoryId && (!Number.isSafeInteger(categoryId) || !categories.some(c => c.id === categoryId))) {
+        error = "Odabrana je nepostojeća kategorija.";
+    } else if (values.guideId && (!Number.isSafeInteger(guideId) || !guides.some(g => g.id === guideId))) {
+        error = "Odabran je nepostojeći vodič.";
+    } else if (values.meetingPoint && !meetingPoint) {
+        error = "Odabrano je nepostojeće mjesto polaska.";
+    } else if ((values.durationFrom && (!Number.isSafeInteger(durationFrom) || (durationFrom ?? 0) < 0)) ||
+               (values.durationTo && (!Number.isSafeInteger(durationTo) || (durationTo ?? 0) < 0)) ||
+               (durationFrom !== undefined && durationTo !== undefined && durationFrom > durationTo)) {
+        error = "Provjerite raspon trajanja u minutama.";
+    } else if (ids.some(id => !Number.isSafeInteger(id) || id <= 0 || !tags.some(tag => tag.id === id))) {
+        error = "Odabran je nepostojeći tag.";
+    } else if (!Object.prototype.hasOwnProperty.call(sortOptions, values.sort) || !Number.isSafeInteger(page) || page <= 0) {
+        error = "Provjerite sortiranje i broj stranice.";
+    }
+
+    const pageSize = 12;
+    let list: (Awaited<ReturnType<typeof events.getEvent>> & { eventDates: Date[] })[] = [];
+    let hasNext = false;
+
+    if (!error) {
+        const matched = await events.getFilteredEvents({
+            nameContains: values.q || undefined,
+            locationContains: values.location || undefined,
+            meetingPoint,
+            categoryId,
+            guideId,
+            durationFrom,
+            durationTo,
+            minFreeSpots: people,
+            dateFrom: from,
+            dateTo: to,
+            priceFrom,
+            priceTo,
+            tagIds: ids,
+            states: [EventState.Scheduled],
+        }, page, pageSize, sortOptions[values.sort], true);
+        hasNext = matched.length > pageSize;
+        list = await Promise.all(matched.slice(0, pageSize).map(async item => ({
+            ...await events.getEvent(item.eventIds[0]),
+            eventDates: item.eventDates,
+        })));
+    }
+
+    const urlForPage = (target: number) => {
+        const params = new URLSearchParams();
+        for (const key of ["q", "location", "meetingPoint", "categoryId", "guideId", "durationFrom", "durationTo", "from", "to", "people", "priceFrom", "priceTo", "sort"] as const) {
+            if (values[key]) params.set(key, values[key]);
+        }
+        ids.forEach(id => params.append("tagIds", String(id)));
+        params.set("page", String(target));
+        return "/events?" + params.toString();
+    };
+
+    res.status(error ? 400 : 200).render("events", {
+        events: list,
+        filters: values,
+        tags,
+        categories,
+        guides,
+        meetingPoints,
+        isOrganizer,
+        error,
+        page,
+        hasPrevious: page > 1,
+        hasNext,
+        previousUrl: urlForPage(page - 1),
+        nextUrl: urlForPage(page + 1),
+    });
 });
 
 router.get("/add", requireOrganizer, async (req: Request, res: Response) => {
