@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>izLETI – <%= heading %></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .bg-light-purple { background-color: #8f81ca; }
+  </style>
+</head>
+<body class="d-flex flex-column min-vh-100">
+  <%- include("./partials/header.ejs") %>
+
+  <main class="container flex-grow-1 py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+      <div>
+        <h1 class="h2 mb-1"><%= heading %></h1>
+        <p class="text-body-secondary mb-0"><%= subheading %></p>
+      </div>
+      <% if (event) { %>
+        <a class="btn btn-outline-dark" href="/events/<%= event.id %>">Natrag na događaj</a>
+      <% } else { %>
+        <a class="btn btn-outline-dark" href="/events">Svi događaji</a>
+      <% } %>
+    </div>
+
+    <% if (error) { %>
+      <div class="alert alert-danger" role="alert"><%= error %></div>
+    <% } %>
+    <% if (notice) { %>
+      <div class="alert alert-success" role="alert"><%= notice %></div>
+    <% } %>
+
+    <% if (reservations.length === 0) { %>
+      <div class="card">
+        <div class="card-body text-center py-5">
+          <h2 class="h5">Nema rezervacija za prikaz</h2>
+          <p class="text-body-secondary mb-0">Ovdje će se pojaviti kada ih korisnici naprave.</p>
+        </div>
+      </div>
+    <% } else { %>
+      <%
+        const stateLabels = {
+          pending: "Na čekanju",
+          confirmed: "Potvrđena",
+          rejected: "Odbijena",
+          cancelled: "Otkazana",
+          completed: "Završena",
+        };
+        const stateBadges = {
+          pending: "text-bg-warning",
+          confirmed: "text-bg-success",
+          rejected: "text-bg-danger",
+          cancelled: "text-bg-secondary",
+          completed: "text-bg-primary",
+        };
+        const dateTime = (value) => new Date(value).toLocaleString("hr-HR", {
+          day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+        });
+        const eur = (value) => Number(value).toLocaleString("hr-HR", { style: "currency", currency: "EUR" });
+      %>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead>
+            <tr>
+              <th>#</th>
+              <% if (!event) { %><th>Izlet i termin</th><% } %>
+              <th>Korisnik</th>
+              <th class="text-end">Osoba</th>
+              <th>Vodič</th>
+              <th>Dodatci</th>
+              <th class="text-end">Iznos</th>
+              <th>Stanje</th>
+              <th class="text-end">Obrada</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% reservations.forEach(reservation => {
+              const addonTotal = reservation.chosenAddons
+                .reduce((sum, addon) => sum + addon.price * addon.quantity, 0);
+              const total = reservation.event.trip.basePrice * reservation.numPeople + addonTotal;
+            %>
+              <tr>
+                <td><%= reservation.id %></td>
+                <% if (!event) { %>
+                  <td>
+                    <a href="/events/<%= reservation.event.id %>/reservations">
+                      <%= reservation.event.trip.name %>
+                    </a>
+                    <div class="small text-body-secondary"><%= dateTime(reservation.event.startDateTime) %></div>
+                  </td>
+                <% } %>
+                <td>
+                  <%= [reservation.user.firstName, reservation.user.lastName].filter(Boolean).join(" ") || reservation.user.username %>
+                  <div class="small text-body-secondary"><%= reservation.user.email %></div>
+                </td>
+                <td class="text-end"><%= reservation.numPeople %></td>
+                <td><%= [reservation.guide.firstName, reservation.guide.lastName].filter(Boolean).join(" ") || reservation.guide.username %></td>
+                <td>
+                  <% if (reservation.chosenAddons.length === 0) { %>
+                    <span class="text-body-secondary">—</span>
+                  <% } else { %>
+                    <span class="small"><%= reservation.chosenAddons.map(a => `${a.name} ×${a.quantity}`).join(", ") %></span>
+                  <% } %>
+                </td>
+                <td class="text-end"><%= eur(total) %></td>
+                <td><span class="badge <%= stateBadges[reservation.state] %>"><%= stateLabels[reservation.state] %></span></td>
+                <td class="text-end">
+                  <% if (reservation.state === "pending") { %>
+                    <form class="d-inline" method="post" action="/reservations/<%= reservation.id %>/confirm">
+                      <input type="hidden" name="returnTo" value="<%= returnTo %>">
+                      <button class="btn btn-sm btn-success" type="submit">Potvrdi</button>
+                    </form>
+                    <form class="d-inline" method="post" action="/reservations/<%= reservation.id %>/reject"
+                          onsubmit="return confirm('Odbiti rezervaciju #<%= reservation.id %>? Mjesta se oslobađaju.');">
+                      <input type="hidden" name="returnTo" value="<%= returnTo %>">
+                      <button class="btn btn-sm btn-outline-danger" type="submit">Odbij</button>
+                    </form>
+                  <% } else { %>
+                    <span class="text-body-secondary">—</span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+  </main>
+</body>
+</html>

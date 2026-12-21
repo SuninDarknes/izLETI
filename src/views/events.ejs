@@ -3,171 +3,215 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>izLETI – Događaji</title>
-
-  <!-- 1. Bootstrap CSS + Icons (CDN) -->
+  <title>Događaji – izLETI</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  
-  <link rel="stylesheet" href="/css/price_slider_style.css">
-  
+  <link rel="stylesheet" href="/css/events.css">
 </head>
 <body class="d-flex flex-column min-vh-100">
-
   <%- include("./partials/header.ejs") %>
 
-  <main class="container-fluid flex-grow-1 bg-light-pozadina py-3">
+  <main class="container-fluid flex-grow-1 bg-light-pozadina py-4">
     <div class="row g-4">
-
-      <!-- ========== FILTER SIDEBAR ========== -->
       <aside class="col-lg-3">
-        <!-- button only visible on phones/tablets -->
         <button class="btn btn-outline-dark d-lg-none w-100 mb-3" type="button"
-                data-bs-toggle="collapse" data-bs-target="#filters" aria-controls="filters">
-          <i class="bi bi-funnel me-1"></i>Filter
+                data-bs-toggle="collapse" data-bs-target="#eventFilters"
+                aria-controls="eventFilters" aria-expanded="false">
+          <i class="bi bi-funnel me-1" aria-hidden="true"></i>Filteri događaja
         </button>
 
-        <!-- always visible from "lg" up, collapsible below -->
-        <div class="collapse d-lg-block" id="filters">
-          <form class="border rounded p-3 bg-white">
-            <h2 class="h5 mb-3">Filter</h2>
+        <div class="collapse d-lg-block" id="eventFilters">
+          <form method="get" action="/events" class="border rounded p-3 bg-white">
+            <h2 class="h5 mb-3">Filteri događaja</h2>
 
             <div class="mb-3">
-              <label for="mjesto" class="form-label">Mjesto</label>
-              <select id="mjesto" class="form-select">
-                <option selected></option>
-                <option>Zagreb</option>
-                <option>Split</option>
-                <option>Rijeka</option>
+              <label for="eventSearch" class="form-label">Naziv izleta</label>
+              <input id="eventSearch" name="q" type="search" class="form-control"
+                     placeholder="Pretraži izlete" value="<%= filters.q %>">
+            </div>
+
+            <div class="mb-3">
+              <label for="eventLocation" class="form-label">Lokacija aktivnosti</label>
+              <input id="eventLocation" name="location" type="search" class="form-control"
+                     placeholder="Npr. Zagreb" value="<%= filters.location %>">
+              <div class="form-text">Pretražuje nazive lokacija aktivnosti u izletu.</div>
+            </div>
+
+            <div class="mb-3">
+              <label for="eventMeetingPoint" class="form-label">Mjesto polaska</label>
+              <select id="eventMeetingPoint" name="meetingPoint" class="form-select">
+                <option value="">Sva polazišta</option>
+                <% meetingPoints.forEach(point => { %>
+                  <option value="<%= point.value %>" <%= filters.meetingPoint === point.value ? 'selected' : '' %>><%= point.label %></option>
+                <% }); %>
+              </select>
+              <div class="form-text">Prikazana su postojeća polazišta prema GPS koordinatama.</div>
+            </div>
+
+            <div class="mb-3">
+              <label for="eventCategory" class="form-label">Kategorija aktivnosti</label>
+              <select id="eventCategory" name="categoryId" class="form-select">
+                <option value="">Sve kategorije</option>
+                <% categories.forEach(category => { %>
+                  <option value="<%= category.id %>" <%= filters.categoryId === String(category.id) ? 'selected' : '' %>><%= category.name %></option>
+                <% }); %>
+              </select>
+              <div class="form-text">Izlet mora sadržavati aktivnost iz odabrane kategorije.</div>
+            </div>
+
+            <div class="mb-3">
+              <label for="eventGuide" class="form-label">Vodič</label>
+              <select id="eventGuide" name="guideId" class="form-select">
+                <option value="">Svi vodiči</option>
+                <% guides.forEach(guide => { %>
+                  <option value="<%= guide.id %>" <%= filters.guideId === String(guide.id) ? 'selected' : '' %>><%= [guide.firstName, guide.lastName].filter(Boolean).join(' ') || guide.username %></option>
+                <% }); %>
+              </select>
+              <div class="form-text">Prikazuju se termini kojima je dodijeljen odabrani vodič.</div>
+            </div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-sm-6 col-lg-12 col-xxl-6">
+                <label for="eventFrom" class="form-label">Datum od</label>
+                <input id="eventFrom" name="from" type="date" class="form-control" value="<%= filters.from %>">
+              </div>
+              <div class="col-sm-6 col-lg-12 col-xxl-6">
+                <label for="eventTo" class="form-label">Datum do</label>
+                <input id="eventTo" name="to" type="date" class="form-control" value="<%= filters.to %>">
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Trajanje izleta (minute)</label>
+              <div class="row g-2">
+                <div class="col-6">
+                  <label for="eventDurationFrom" class="visually-hidden">Minimalno trajanje u minutama</label>
+                  <input id="eventDurationFrom" name="durationFrom" type="number" min="0" step="1"
+                         class="form-control" placeholder="Od" value="<%= filters.durationFrom %>">
+                </div>
+                <div class="col-6">
+                  <label for="eventDurationTo" class="visually-hidden">Maksimalno trajanje u minutama</label>
+                  <input id="eventDurationTo" name="durationTo" type="number" min="0" step="1"
+                         class="form-control" placeholder="Do" value="<%= filters.durationTo %>">
+                </div>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label for="eventPeople" class="form-label">Broj slobodnih mjesta</label>
+              <input id="eventPeople" name="people" type="number" min="1" step="1"
+                     class="form-control" placeholder="Npr. 2" value="<%= filters.people %>">
+              <div class="form-text">Prikazuje izlete s barem jednim terminom koji ima toliko mjesta.</div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Osnovna cijena izleta (€)</label>
+              <div class="row g-2">
+                <div class="col-6">
+                  <label for="eventPriceFrom" class="visually-hidden">Od cijene</label>
+                  <input id="eventPriceFrom" name="priceFrom" type="number" min="0" step="0.01"
+                         class="form-control" placeholder="Od" value="<%= filters.priceFrom %>">
+                </div>
+                <div class="col-6">
+                  <label for="eventPriceTo" class="visually-hidden">Do cijene</label>
+                  <input id="eventPriceTo" name="priceTo" type="number" min="0" step="0.01"
+                         class="form-control" placeholder="Do" value="<%= filters.priceTo %>">
+                </div>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label" id="eventTagsLabel">Tagovi izleta</label>
+              <% if (tags.length) { %>
+                <div class="events-tag-options border rounded p-2" role="group" aria-labelledby="eventTagsLabel">
+                  <% tags.forEach(tag => { %>
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" name="tagIds" id="eventTag<%= tag.id %>"
+                             value="<%= tag.id %>" <%= filters.tagIds.includes(String(tag.id)) ? 'checked' : '' %>>
+                      <label class="form-check-label" for="eventTag<%= tag.id %>"><%= tag.name %></label>
+                    </div>
+                  <% }); %>
+                </div>
+                <div class="form-text">Dovoljan je jedan od odabranih tagova.</div>
+              <% } else { %>
+                <p class="small text-secondary mb-0">Nema dostupnih tagova.</p>
+              <% } %>
+            </div>
+
+            <div class="mb-3">
+              <label for="eventSort" class="form-label">Poredaj po</label>
+              <select id="eventSort" name="sort" class="form-select">
+                <option value="date" <%= filters.sort === 'date' ? 'selected' : '' %>>Najranijem terminu</option>
+                <option value="priceAsc" <%= filters.sort === 'priceAsc' ? 'selected' : '' %>>Cijeni (nižoj prvo)</option>
+                <option value="priceDesc" <%= filters.sort === 'priceDesc' ? 'selected' : '' %>>Cijeni (višoj prvo)</option>
+                <option value="name" <%= filters.sort === 'name' ? 'selected' : '' %>>Nazivu izleta</option>
+                <option value="durationAsc" <%= filters.sort === 'durationAsc' ? 'selected' : '' %>>Trajanju (kraće prvo)</option>
+                <option value="durationDesc" <%= filters.sort === 'durationDesc' ? 'selected' : '' %>>Trajanju (dulje prvo)</option>
               </select>
             </div>
 
-            <div class="mb-3">
-              <label for="datumOd" class="form-label">Datum od</label>
-              <input type="date" id="datumOd" class="form-control">
-            </div>
-
-            <div class="mb-3">
-              <label for="datumDo" class="form-label">Datum do</label>
-              <input type="date" id="datumDo" class="form-control">
-            </div>
-
-            <div class="mb-3">
-              <label for="brojLjudi" class="form-label">Broj ljudi</label>
-              <select id="brojLjudi" class="form-select">
-                <option selected></option>
-                <option>1</option><option>2</option><option>3</option>
-                <option>4</option><option>5+</option>
-              </select>
-            </div>
-
-            <div class="mb-3">
-              <label class="form-label">Cijena</label>
-
-              <!-- two range inputs stacked on one track -->
-              <div class="range-dual">
-                <div class="range-track"></div>
-                <div class="range-fill" id="cijenaFill"></div>
-                <input type="range" id="cijenaMin" min="0" max="10000" step="50" value="0" aria-label="Minimalna cijena">
-                <input type="range" id="cijenaMax" min="0" max="10000" step="50" value="10000" aria-label="Maksimalna cijena">
-              </div>
-
-              <div class="d-flex justify-content-between small mt-1">
-                <span><span id="cijenaMinVal">0</span>€</span>
-                <span><span id="cijenaMaxVal">10000</span>€</span>
-              </div>
-            </div>
-
-            <div class="mb-2">
-              <label for="tagovi" class="form-label">Tagovi</label>
-              <input type="text" id="tagovi" class="form-control">
-            </div>
-
-            <!-- selected tags -->
-            <div class="d-flex flex-wrap gap-2">
-              <button type="button" class="btn btn-outline-dark btn-sm">tag 1 <i class="bi bi-x-lg ms-1"></i></button>
-              <button type="button" class="btn btn-outline-dark btn-sm">tag 2 <i class="bi bi-x-lg ms-1"></i></button>
-              <button type="button" class="btn btn-outline-dark btn-sm">tag 3 <i class="bi bi-x-lg ms-1"></i></button>
+            <div class="d-grid gap-2">
+              <button type="submit" class="btn btn-dark">
+                <i class="bi bi-funnel me-1" aria-hidden="true"></i>Primijeni filtere
+              </button>
+              <a class="btn btn-outline-secondary" href="/events">Očisti filtere</a>
             </div>
           </form>
         </div>
       </aside>
 
-      <!-- ========== RESULTS ========== -->
-      <section class="col-lg-9">
-
-        <div class="d-flex flex-column flex-md-row align-items-md-end justify-content-between gap-3 mb-4">
-          <form action="/events" method="get" class="mx-auto mb-0 flex-grow-1 mw-40rem" role="search">
-            <label for="trazi" class="form-label d-block text-center">Pretraži izlete</label>
-            <div class="input-group">
-              <input
-                type="search"
-                id="trazi"
-                name="q"
-                class="form-control"
-                value="<%= typeof query.q === 'string' ? query.q : '' %>"
-              >
-              <button class="btn btn-outline-secondary" type="submit" aria-label="Traži">
-                <i class="bi bi-search"></i>
-              </button>
-            </div>
-          </form>
+      <section class="col-lg-9" aria-label="Popis događaja">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+          <div>
+            <h1 class="display-6 mb-1">Događaji</h1>
+            <p class="text-body-secondary mb-0">Pronađite dostupne termine i izlete.</p>
+          </div>
           <% if (isOrganizer) { %>
             <a href="/events/add" class="btn btn-dark flex-shrink-0">
-              <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
-              Novi događaj
+              <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Novi događaj
             </a>
           <% } %>
         </div>
 
-        <% if (events.length === 0) { %>
-          <div class="alert alert-light border" role="status">
-            Nema događaja koji odgovaraju pretrazi.
-          </div>
+        <% if (error) { %>
+          <div class="alert alert-danger" role="alert"><%= error %></div>
+        <% } else if (events.length === 0) { %>
+          <div class="alert alert-light border" role="status">Nema događaja koji odgovaraju odabranim filterima.</div>
         <% } %>
+
         <% events.forEach(event => { %>
-          <article class="card mb-3">
+          <article class="card shadow-sm mb-3">
             <div class="row g-0">
-              <div class="col-md-3 event-img d-flex align-items-center justify-content-center">
+              <div class="col-md-3 events-card-image d-flex align-items-center justify-content-center">
                 <i class="bi bi-image" aria-hidden="true"></i>
               </div>
-
               <div class="col-md-9">
                 <div class="card-body h-100 d-flex flex-column flex-md-row justify-content-between gap-3">
-                  <div>
-                    <h3 class="h5 card-title mb-1"><%= event.trip.name %></h3>
+                  <div class="min-w-0">
+                    <h2 class="h5 card-title mb-1"><%= event.trip.name %></h2>
                     <% if (event.trip.description) { %>
                       <p class="mb-2"><%= event.trip.description %></p>
                     <% } %>
-
-                    <% if (event.trip.tags.length > 0) { %>
+                    <% if (event.trip.tags.length) { %>
                       <div class="d-flex flex-wrap gap-2 mb-3">
                         <% event.trip.tags.forEach(tag => { %>
                           <span class="badge text-bg-light border fw-normal"><%= tag.name %></span>
                         <% }); %>
                       </div>
                     <% } %>
-
-                    <% const dateLabels = [...new Set(event.eventDates.map(eventDate => new Date(eventDate).toLocaleDateString("hr-HR")))]; %>
-                    <% if (dateLabels.length > 0) { %>
-                      <div class="d-flex flex-wrap gap-2">
-                        <% dateLabels.slice(0, 5).forEach(dateLabel => { %>
-                          <span class="badge text-bg-light border fw-normal"><%= dateLabel %></span>
-                        <% }); %>
-                        <% if (dateLabels.length > 5) { %>
-                          <span class="badge text-bg-light border fw-normal" aria-label="Još termina">...</span>
-                        <% } %>
-                      </div>
-                    <% } %>
+                    <% const dateLabels = [...new Set(event.eventDates.map(date => new Date(date).toLocaleDateString('hr-HR')))]; %>
+                    <div class="d-flex flex-wrap gap-2">
+                      <% dateLabels.slice(0, 5).forEach(label => { %>
+                        <span class="badge text-bg-light border fw-normal"><%= label %></span>
+                      <% }); %>
+                      <% if (dateLabels.length > 5) { %>
+                        <span class="badge text-bg-light border fw-normal">+<%= dateLabels.length - 5 %> termina</span>
+                      <% } %>
+                    </div>
                   </div>
-
-                  <div class="d-flex flex-md-column justify-content-between align-items-center align-items-md-end">
-                    <span class="fs-5">
-                      <%= new Intl.NumberFormat("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(event.trip.basePrice) %> €
-                    </span>
-                    <a href="/trips/<%= event.trip.id %>" class="btn btn-dark px-4">
-                      Pregledaj <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                    </a>
+                  <div class="d-flex flex-md-column justify-content-between align-items-center align-items-md-end gap-3">
+                    <span class="fs-5 text-nowrap"><%= new Intl.NumberFormat('hr-HR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(event.trip.basePrice) %> €</span>
+                    <a href="/trips/<%= event.trip.id %>" class="btn btn-dark px-4 text-nowrap">Pregledaj <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
                   </div>
                 </div>
               </div>
@@ -175,12 +219,17 @@
           </article>
         <% }); %>
 
+        <% if (!error && (hasPrevious || hasNext)) { %>
+          <nav aria-label="Stranice događaja" class="d-flex justify-content-center align-items-center gap-3 mt-4">
+            <% if (hasPrevious) { %><a class="btn btn-outline-dark" href="<%= previousUrl %>">Prethodna</a><% } %>
+            <span class="small text-secondary">Stranica <%= page %></span>
+            <% if (hasNext) { %><a class="btn btn-outline-dark" href="<%= nextUrl %>">Sljedeća</a><% } %>
+          </nav>
+        <% } %>
       </section>
     </div>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-
-  <script src="/js/price_slider.js" defer></script>
 </body>
 </html>
