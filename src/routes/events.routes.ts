@@ -1,10 +1,11 @@
 import { Request, Response, Router } from "express";
-import { NotFoundError, RoleError } from "../errors";
+import { NotFoundError, RoleError, StateError } from "../errors";
 import { events, EventState, EventOrdering, SortDirection } from "../model/events.model";
 import { requireOrganizer } from "../middleware/authorization";
 import { User, users } from "../model/users.model";
 import { addons, Addon, NewAddon, NewEventAddon } from "../model/addons.model";
 import { trips, TripOption } from "../model/trips.model";
+import { reservations } from "../model/reservations.model";
 
 const router: Router = Router();
 
@@ -301,6 +302,90 @@ router.get("/:id", async (req: Request, res: Response) => {
 
 router.get("/:id/reserve", (req: Request, res: Response) => {
     return res.sendStatus(200);
+});
+
+// Organizator: otkazivanje termina i oznacavanje odrzanim.
+// Oboje mijenja i rezervacije termina, pa ide kroz model u jednoj transakciji.
+async function handleEventState(req: Request, res: Response, action: "cancel" | "complete") {
+    const id = Number(req.params.id);
+    const returnTo = typeof req.body.returnTo === "string" ? req.body.returnTo : "/events";
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    try {
+        let notice: string;
+        if (action === "cancel") {
+            const cancelled = await events.cancelEvent(id);
+            notice = `Termin je otkazan. Otkazanih rezervacija: ${cancelled}.`;
+        } else {
+            const { completed, rejected } = await events.completeEvent(id);
+            notice = `Termin je označen održanim. Završenih rezervacija: ${completed}, odbijenih: ${rejected}.`;
+        }
+
+        res.redirect(`${returnTo}?notice=${encodeURIComponent(notice)}`);
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+
+        if (error instanceof StateError) {
+            res.redirect(`${returnTo}?notice=${encodeURIComponent("Termin je već otkazan ili završen.")}`);
+            return;
+        }
+
+        console.error("Could not change event state:", error);
+        res.redirect(`${returnTo}?notice=${encodeURIComponent("Stanje termina nije promijenjeno.")}`);
+    }
+}
+
+router.post("/:id/cancel", requireOrganizer, async (req: Request, res: Response) => {
+    await handleEventState(req, res, "cancel");
+});
+
+router.post("/:id/complete", requireOrganizer, async (req: Request, res: Response) => {
+    await handleEventState(req, res, "complete");
+});
+
+// Organizator: rezervacije jednog dogadaja
+router.get("/:id/reservations", requireOrganizer, async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    try {
+        const event = await events.getEvent(id);
+        const eventReservations = await reservations.getEventReservations(id);
+        res.render("organizer-reservations", {
+            heading: `Rezervacije – ${event.trip.name}`,
+            subheading: new Date(event.startDateTime).toLocaleString("hr-HR"),
+            event,
+            reservations: eventReservations,
+            returnTo: `/events/${id}/reservations`,
+            notice: typeof req.query.notice === "string" ? req.query.notice : null,
+            error: null,
+        });
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+
+        console.error("Could not load event reservations:", error);
+        res.status(500).render("organizer-reservations", {
+            heading: "Rezervacije događaja",
+            subheading: "",
+            event: null,
+            reservations: [],
+            returnTo: `/events/${id}/reservations`,
+            notice: null,
+            error: "Rezervacije se trenutno ne mogu učitati. Pokušajte ponovno.",
+        });
+    }
 });
 
 router.get("/:id/edit", (req: Request, res: Response) => {
