@@ -2,6 +2,7 @@ import { Request, Response, Router } from "express";
 import { reservations, ReservationState } from "../model/reservations.model";
 import { requireOrganizer } from "../middleware/authorization";
 import { NotFoundError, StateError } from "../errors";
+import { sendReservationConfirmation } from "../mail";
 
 const router: Router = Router();
 
@@ -68,7 +69,15 @@ async function handleDecision(req: Request, res: Response, state: ReservationSta
         }
 
         await reservations.setReservationState(id, state);
-        res.redirect(`${returnTo}?notice=${encodeURIComponent(notice)}`);
+
+        // Potvrda ide mailom, odbijanje ne. Neuspjelo slanje ne rusi obradu,
+        // nego se samo javi organizatoru (UC-07, tok 4a).
+        let message = notice;
+        if (state === ReservationState.Confirmed && !(await sendReservationConfirmation(reservation))) {
+            message = `${notice} E-pošta nije poslana.`;
+        }
+
+        res.redirect(`${returnTo}?notice=${encodeURIComponent(message)}`);
     } catch (error) {
         if (error instanceof NotFoundError) {
             res.sendStatus(404);
