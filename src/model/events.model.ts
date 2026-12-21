@@ -16,7 +16,8 @@ export enum EventState {
 export enum EventOrdering {
     byName = "t.name",
     byPrice = "t.basePrice",
-    byDate = "MIN(e.startDateTime)"
+    byDate = "MIN(e.startDateTime)",
+    byDuration = "t.durationMinutes"
     // byRating = ""
 }
 
@@ -56,16 +57,26 @@ type EventRow = {
 
 export type EventFilter = {
     nameContains? : string,
+    locationContains? : string,
+    minFreeSpots? : number,
+    categoryId? : number,
+    guideId? : number,
+    durationFrom? : number,
+    durationTo? : number,
+    meetingPoint? : { latitude: number, longitude: number },
     dateFrom? : Date,
     dateTo? : Date,
     priceFrom? : number,
     priceTo? : number,
-    //location,
     tagIds? : number[],
-    //minFreeSpots,
     states? : EventState[]
     //availableLanguage
 }
+export type MeetingPointOption = {
+    value: string,
+    label: string
+}
+
 export type TripEvents = {
     tripId : number,
     eventIds : number[],
@@ -321,6 +332,32 @@ class Events {
         return response.rows;
     }
 
+    /** Returns departure points of active trips with upcoming scheduled events. */
+    async getMeetingPoints() : Promise<MeetingPointOption[]> {
+        const response = await pool.query<{
+            latitude: string,
+            longitude: string,
+            exampleTrip: string
+        }>(`
+            SELECT DISTINCT ON (t.meetingPointLatitude, t.meetingPointLongitude)
+                t.meetingPointLatitude::text AS latitude,
+                t.meetingPointLongitude::text AS longitude,
+                t.name AS "exampleTrip"
+            FROM trips t
+            JOIN events e ON e.tripId = t.id
+            JOIN eventStates s ON s.id = e.stateId
+            WHERE t.active = true
+              AND e.startDateTime >= CURRENT_TIMESTAMP
+              AND LOWER(s.name) = 'scheduled'
+            ORDER BY t.meetingPointLatitude, t.meetingPointLongitude, t.name;
+        `);
+
+        return response.rows.map(row => ({
+            value: `${row.latitude},${row.longitude}`,
+            label: `${row.exampleTrip} (${row.latitude}, ${row.longitude})`
+        }));
+    }
+
     /**
      * Gets events matching the provided filters, grouped by trip and paginated.
      * @throws {Error} If the paging or sorting parameters are invalid.
@@ -330,6 +367,7 @@ class Events {
         page : number,
         pageSize : number,
         sort : EventSort = {ordering : EventOrdering.byName, direction : SortDirection.Ascending},
+        fetchExtra : boolean = false,
     ) : Promise<TripEvents[]> {
 
             if (page <= 0 || pageSize <= 0 || 1000 < pageSize) {
@@ -350,6 +388,67 @@ class Events {
             if (filter.nameContains) {
                 params.push("%" + filter.nameContains + "%");
                 conditions.push(`t.name ILIKE $${paramIndex++}`);
+            }
+
+            if (filter.locationContains) {
+                params.push('%' + filter.locationContains + '%');
+                conditions.push(`EXISTS (
+                    SELECT 1 FROM tripActivity ta
+                    JOIN activities a ON a.id = ta.activityId
+                    WHERE ta.tripId = t.id
+                      AND a.active = true
+                      AND a.locationName ILIKE $${paramIndex++}
+                )`);
+            }
+
+            if (filter.minFreeSpots !== undefined) {
+                params.push(filter.minFreeSpots);
+                conditions.push(`e.capacity - COALESCE((
+                    SELECT SUM(r.numPeople)
+                    FROM reservations r
+                    JOIN reservationStates rs ON rs.id = r.stateId
+                    WHERE r.eventId = e.id
+                      AND LOWER(rs.name) IN ('pending', 'confirmed')
+                ), 0) >= $${paramIndex++}`);
+            }
+
+            if (filter.categoryId !== undefined) {
+                params.push(filter.categoryId);
+                conditions.push(`EXISTS (
+                    SELECT 1 FROM tripActivity ta
+                    JOIN activities a ON a.id = ta.activityId
+                    JOIN activityCategories c ON c.id = a.categoryId
+                    WHERE ta.tripId = t.id
+                      AND a.active = true
+                      AND c.active = true
+                      AND c.id = $${paramIndex++}
+                )`);
+            }
+
+            if (filter.guideId !== undefined) {
+                params.push(filter.guideId);
+                conditions.push(`EXISTS (
+                    SELECT 1 FROM eventGuides eg
+                    JOIN users g ON g.id = eg.guideId
+                    WHERE eg.eventId = e.id
+                      AND eg.guideId = $${paramIndex++}
+                      AND g.active = true
+                )`);
+            }
+
+            if (filter.meetingPoint) {
+                params.push(filter.meetingPoint.latitude, filter.meetingPoint.longitude);
+                conditions.push(`t.meetingPointLatitude = $${paramIndex++}::numeric`);
+                conditions.push(`t.meetingPointLongitude = $${paramIndex++}::numeric`);
+            }
+
+            if (filter.durationFrom !== undefined) {
+                params.push(filter.durationFrom);
+                conditions.push(`t.durationMinutes >= $${paramIndex++}`);
+            }
+            if (filter.durationTo !== undefined) {
+                params.push(filter.durationTo);
+                conditions.push(`t.durationMinutes <= $${paramIndex++}`);
             }
 
             if (filter.dateFrom) {
@@ -391,7 +490,7 @@ class Events {
                 conditions.push(`(LOWER(s.name) <> 'scheduled' OR e.startDateTime >= CURRENT_TIMESTAMP)`);
             }
 
-            params.push(pageSize); // LIMIT
+            params.push(pageSize + (fetchExtra ? 1 : 0)); // LIMIT (+1 radi sljedeće stranice)
             params.push((page - 1) * pageSize); // OFFSET
 
             let response = await pool.query<TripEvents>(`
@@ -403,8 +502,8 @@ class Events {
                 JOIN trips t ON t.id = e.tripId
                 JOIN eventStates s ON s.id = e.stateId
                 WHERE ${conditions.join(' AND ')}
-                GROUP BY t.id, t.name, t.basePrice
-                ORDER BY ${sort.ordering} ${sort.direction}, t.id ASC
+                GROUP BY t.id, t.name, t.basePrice, t.durationMinutes
+                ORDER BY ${sort.ordering} ${sort.direction} NULLS LAST, t.id ASC
                 LIMIT $${paramIndex++}
                 OFFSET $${paramIndex++};
             `, params);
