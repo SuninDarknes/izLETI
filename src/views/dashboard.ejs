@@ -141,6 +141,45 @@
           </div>
         </section>
 
+        <% const ratingRankings = [
+          { title: 'Najbolje ocijenjeni izleti', entries: data.bestRatedTrips },
+          { title: 'Najlošije ocijenjeni izleti', entries: data.worstRatedTrips },
+          { title: 'Najbolje ocijenjeni vodiči', entries: data.bestRatedGuides },
+          { title: 'Najlošije ocijenjeni vodiči', entries: data.worstRatedGuides }
+        ]; %>
+        <section class="row g-4 mb-4" aria-label="Rang-liste ocjena">
+          <% ratingRankings.forEach(ranking => { %>
+            <div class="col-12 col-xl-6">
+              <div class="card stats-panel shadow-sm h-100">
+                <div class="card-body p-4">
+                  <div class="stats-panel-heading">
+                    <div>
+                      <h2 class="h5 mb-1"><%= ranking.title %></h2>
+                      <p class="small text-secondary mb-0">Do 5 zapisa prema prosječnoj ocjeni</p>
+                    </div>
+                  </div>
+                  <% if (ranking.entries.length) { %>
+                    <div class="stats-ranked-list">
+                      <% ranking.entries.forEach((item, index) => { %>
+                        <div class="stats-ranked-item">
+                          <span class="stats-rank"><%= index + 1 %></span>
+                          <div class="flex-grow-1 min-w-0">
+                            <div class="fw-semibold stats-truncate" title="<%= item.name %>"><%= item.name %></div>
+                            <div class="small text-secondary">Broj ocjena: <%= fmt(item.ratingCount) %></div>
+                          </div>
+                          <span class="stats-rating-value"><%= Number(item.averageRating).toLocaleString('hr-HR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %> / 5</span>
+                        </div>
+                      <% }); %>
+                    </div>
+                  <% } else { %>
+                    <p class="stats-empty mb-0">Nema ocjena u odabranom razdoblju.</p>
+                  <% } %>
+                </div>
+              </div>
+            </div>
+          <% }); %>
+        </section>
+
         <section class="row g-4 mb-4" aria-label="Grafovi rezervacija i prihoda">
           <div class="col-12 col-xl-6">
             <div class="card stats-panel shadow-sm h-100">
@@ -230,7 +269,7 @@
             <div class="card stats-panel shadow-sm h-100">
               <div class="card-body p-4">
                 <div class="stats-panel-heading">
-                  <div><h2 class="h5 mb-1">Popunjenost događaja</h2><p class="small text-secondary mb-0">Rezervirana mjesta u odnosu na kapacitet pojedinog termina</p></div>
+                  <div><h2 class="h5 mb-1">Popunjenost događaja</h2><p class="small text-secondary mb-0">Rezervirana mjesta u odnosu na kapacitet pojedinog termina · <%= fmt(data.occupancy.length) %> događaja</p></div>
                 </div>
                 <% if (data.occupancy.length) { %>
                   <div class="stats-occupancy-list">
