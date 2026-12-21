@@ -77,6 +77,20 @@ export type TopAddon = {
     revenue : number
 }
 
+export type RatedTrip = {
+    tripId : number,
+    name : string,
+    averageRating : number,
+    ratingCount : number
+}
+
+export type RatedGuide = {
+    guideId : number,
+    name : string,
+    averageRating : number,
+    ratingCount : number
+}
+
 export type AverageRatings = {
     trip : number | null,
     tripCount : number,
@@ -115,7 +129,11 @@ export type Statistics = {
     topActivities : TopActivity[],
     topCategories : TopCategory[],
     topAddons : TopAddon[],
-    averageRatings : AverageRatings
+    averageRatings : AverageRatings,
+    bestRatedTrips : RatedTrip[],
+    worstRatedTrips : RatedTrip[],
+    bestRatedGuides : RatedGuide[],
+    worstRatedGuides : RatedGuide[]
 }
 
 function num(value : unknown) : number {
@@ -532,6 +550,89 @@ class Statistic {
     }
 
     /**
+     * Rangiranje izleta prema prosjeku aktivnih ocjena, po datumu događaja.
+     * Računaju se samo potvrđene i završene rezervacije.
+     * Izleti bez ocjena ne pojavljuju se u rang-listama.
+     */
+    async getRatedTrips(
+        range : DateRange = {},
+        order : 'best' | 'worst' = 'best',
+        limit : number = 5
+    ) : Promise<RatedTrip[]> {
+        let [from, to] = bounds(range);
+        const direction = order === 'worst' ? 'ASC' : 'DESC';
+
+        let response = await pool.query<{
+            tripid : number, name : string, averagerating : string, ratingcount : string
+        }>(`
+            SELECT
+                t.id AS tripId,
+                t.name AS name,
+                ROUND(AVG(tr.rating), 2) AS averageRating,
+                COUNT(tr.id) AS ratingCount
+            FROM tripRatings tr
+            JOIN ReservationTotals rt ON rt.reservationId = tr.reservationId
+            JOIN trips t ON t.id = rt.tripId
+            WHERE tr.active = true
+              AND LOWER(rt.reservationState) = ANY($3::varchar[])
+              AND ($1::timestamp IS NULL OR rt.eventStart >= $1)
+              AND ($2::timestamp IS NULL OR rt.eventStart <= $2)
+            GROUP BY t.id, t.name
+            ORDER BY AVG(tr.rating) ${direction}, COUNT(tr.id) DESC, t.name, t.id
+            LIMIT $4;
+        `, [from, to, PAID_STATES, limit]);
+
+        return response.rows.map(row => ({
+            tripId : row.tripid,
+            name : row.name,
+            averageRating : num(row.averagerating),
+            ratingCount : num(row.ratingcount)
+        }));
+    }
+
+    /**
+     * Rangiranje vodiča prema prosjeku njihovih aktivnih ocjena.
+     * Vodič je povezan s rezervacijom preko EventGuides, ne preko izleta.
+     */
+    async getRatedGuides(
+        range : DateRange = {},
+        order : 'best' | 'worst' = 'best',
+        limit : number = 5
+    ) : Promise<RatedGuide[]> {
+        let [from, to] = bounds(range);
+        const direction = order === 'worst' ? 'ASC' : 'DESC';
+
+        let response = await pool.query<{
+            guideid : number, name : string, averagerating : string, ratingcount : string
+        }>(`
+            SELECT
+                u.id AS guideId,
+                COALESCE(NULLIF(TRIM(COALESCE(u.firstname, '') || ' ' || COALESCE(u.lastname, '')), ''), u.username) AS name,
+                ROUND(AVG(gr.rating), 2) AS averageRating,
+                COUNT(gr.id) AS ratingCount
+            FROM guideRatings gr
+            JOIN ReservationTotals rt ON rt.reservationId = gr.reservationId
+            JOIN reservations r ON r.id = gr.reservationId
+            JOIN eventGuides eg ON eg.id = r.eventGuideId
+            JOIN users u ON u.id = eg.guideId
+            WHERE gr.active = true
+              AND LOWER(rt.reservationState) = ANY($3::varchar[])
+              AND ($1::timestamp IS NULL OR rt.eventStart >= $1)
+              AND ($2::timestamp IS NULL OR rt.eventStart <= $2)
+            GROUP BY u.id, u.firstname, u.lastname, u.username
+            ORDER BY AVG(gr.rating) ${direction}, COUNT(gr.id) DESC, name, u.id
+            LIMIT $4;
+        `, [from, to, PAID_STATES, limit]);
+
+        return response.rows.map(row => ({
+            guideId : row.guideid,
+            name : row.name,
+            averageRating : num(row.averagerating),
+            ratingCount : num(row.ratingcount)
+        }));
+    }
+
+    /**
      * Svi statisticki podaci za razdoblje u jednom pozivu, upiti se izvode istovremeno.
      */
     async getStatistics(
@@ -541,7 +642,8 @@ class Statistic {
 
         let [
             reservationCount, revenue, occupancy,
-            topTrips, topActivities, topCategories, topAddons, averageRatings
+            topTrips, topActivities, topCategories, topAddons, averageRatings,
+            bestRatedTrips, worstRatedTrips, bestRatedGuides, worstRatedGuides
         ] = await Promise.all([
             this.getReservationCount(range, groupBy),
             this.getRevenue(range, groupBy),
@@ -550,7 +652,11 @@ class Statistic {
             this.getTopActivities(range, limit),
             this.getTopCategories(range, limit),
             this.getTopAddons(range, limit),
-            this.getAverageRatings(range)
+            this.getAverageRatings(range),
+            this.getRatedTrips(range, 'best', limit),
+            this.getRatedTrips(range, 'worst', limit),
+            this.getRatedGuides(range, 'best', limit),
+            this.getRatedGuides(range, 'worst', limit)
         ]);
 
         let withCapacity = occupancy.filter(event => event.capacity > 0);
@@ -571,7 +677,11 @@ class Statistic {
             topActivities,
             topCategories,
             topAddons,
-            averageRatings
+            averageRatings,
+            bestRatedTrips,
+            worstRatedTrips,
+            bestRatedGuides,
+            worstRatedGuides
         };
     }
 

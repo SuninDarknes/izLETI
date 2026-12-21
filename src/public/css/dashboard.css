@@ -52,3 +52,8 @@
   .stats-chart { height: 235px; }
   .stats-chart-ranked { height: 200px; }
 }
+
+/* Rang-liste i veći broj izleta: najviše pet zapisa po listi,
+   dok popunjenost ostaje dostupna unutar pomičnog panela. */
+.stats-rating-value { font-weight: 600; white-space: nowrap; color: #212529; }
+.stats-occupancy-list { scrollbar-gutter: stable; }
