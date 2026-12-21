@@ -246,11 +246,11 @@ class Events {
             throw new NotFoundError("Event", id);
         }
 
-        let [trip, availableAddons, availableGuides] = await Promise.all([
-            trips.getTrip(response.rows[0].tripid, client),
-            addons.getEventAddons(id, client),
-            users.getEventGuides(id, client)
-        ]);
+        let [trip, availableAddons, availableGuides] = [
+            await trips.getTrip(response.rows[0].tripid, client),
+            await addons.getEventAddons(id, client),
+            await users.getEventGuides(id, client)
+        ];
 
         return rowToEvent(response.rows[0], trip, availableAddons, availableGuides);
     }

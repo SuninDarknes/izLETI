@@ -143,12 +143,12 @@ class Reservations {
 
         let row = response.rows[0];
 
-        let [user, event, guide, chosenAddons] = await Promise.all([
-            users.getUser(row.userid, client, true),
-            events.getEvent(row.eventid, client),
-            users.getUser(row.guideid, client, true),
-            addons.getReservationAddons(row.id, client)
-        ]);
+        let [user, event, guide, chosenAddons] = [
+            await users.getUser(row.userid, client, true),
+            await events.getEvent(row.eventid, client),
+            await users.getUser(row.guideid, client, true),
+            await addons.getReservationAddons(row.id, client)
+        ];
 
         return rowToReservation(row, user, event, guide, chosenAddons);
     }
@@ -230,7 +230,12 @@ class Reservations {
             ORDER BY r.createdAt DESC, r.id DESC;
         `, [userId]);
 
-        return Promise.all(response.rows.map((row) => this.getReservation(row.id)));
+        let reservations = [];
+        for (const row of response.rows) {
+            reservations.push(await this.getReservation(row.id));
+        }
+
+        return reservations;
     }
 
     async setReservationState(id : number, state : ReservationState) {
@@ -294,7 +299,11 @@ class Reservations {
             ORDER BY r.createdAt;
         `, [state]);
 
-        return Promise.all(response.rows.map((row) => this.getReservation(row.id, client)));
+        let reservations = [];
+        for (const row of response.rows) {
+            reservations.push(await this.getReservation(row.id, client));
+        }
+        return reservations;
     }
 
     async getEventReservations(eventId : number, client : Pool | PoolClient = pool) : Promise<Reservation[]> {
@@ -314,7 +323,11 @@ class Reservations {
             .map((row) => row.id)
             .filter((id) : id is number => id !== null);
 
-        return Promise.all(ids.map((id) => this.getReservation(id, client)));
+        let reservations = [];
+        for (let id of ids) {
+            reservations.push(await this.getReservation(id, client));
+        }
+        return reservations;
     }
 }
 

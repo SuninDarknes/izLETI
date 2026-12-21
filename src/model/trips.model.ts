@@ -274,10 +274,10 @@ class Trips {
         }
 
         // Retrieve activities and tags concurrently.
-        let [tripActivities, tripTags] = await Promise.all([
-            activities.getTripActivities(id, client),
-            this.getTripTags(id, client)
-        ]);
+        let [tripActivities, tripTags] = [
+            await activities.getTripActivities(id, client),
+            await this.getTripTags(id, client)
+        ];
 
         // Convert the database row and attach its related data.
         return rowToTrip(tripResponse.rows[0], tripActivities, tripTags);
