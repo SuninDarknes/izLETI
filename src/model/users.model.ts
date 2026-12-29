@@ -75,6 +75,9 @@ class Users {
     // =====================================================USERS============================================================
     // ======================================================================================================================
 
+    /**
+    * Checks whether a user with the id exists, active or not.
+    */
     async exists(id : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query<{id: number}>(`
             SELECT id
@@ -378,6 +381,10 @@ class Users {
         return this.hasRole(id, Role.Guide, client);
     }
 
+    /**
+    * Gets all active users with the Guide role, sorted by first name, last name and username.
+    * @returns Array of guides
+    */
     async getGuides() : Promise<User[]> {
         let response = await pool.query<UserRow>(`
             SELECT DISTINCT u.*
@@ -396,6 +403,9 @@ class Users {
     // ================================================EVENT GUIDES==========================================================
     // ======================================================================================================================
 
+    /**
+    * Checks whether an event guide with the id exists for the given event.
+    */
     async eventGuideExists(eventGuideId : number, eventId : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query<{id: number}>(`
             SELECT id
@@ -407,6 +417,12 @@ class Users {
         return response.rowCount != 0;
     }
 
+    /**
+    * Assigns a guide to an event.
+    * @throws {NotFoundError} If the event or the user is not found.
+    * @throws {RoleError} If the user is inactive or does not have the Guide role.
+    * @throws {Error} If the database rejects the insert (e.g. the guide is already assigned).
+    */
     async addEventGuide(eventId : number, guideId : number, client : Pool | PoolClient = pool) : Promise<void> {
         if (!(await events.exists(eventId, client))){
             throw new NotFoundError("Event", eventId);
@@ -424,6 +440,11 @@ class Users {
         `, [eventId, guideId]);
     }
 
+    /**
+    * Gets the active guides assigned to an event.
+    * @returns Array of guides, or an empty array if the event has none.
+    * @throws {NotFoundError} If the event is not found.
+    */
     async getEventGuides(eventId : number, client : Pool | PoolClient = pool) : Promise<User[]> {
         if (!(await events.exists(eventId, client))) {
             throw new NotFoundError("Event", eventId);

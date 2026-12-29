@@ -27,3 +27,10 @@ export class CapacityError extends Error {
         this.name = 'CapacityError';
     }
 }
+
+export class AlreadyRatedError extends Error {
+    constructor(reservationId : number) {
+        super(`Reservation ${reservationId} already has this rating`);
+        this.name = 'AlreadyRatedError';
+    }
+}

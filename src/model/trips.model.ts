@@ -261,13 +261,13 @@ class Trips {
      * @returns The requested trip with its activities and tags.
      * @throws {NotFoundError} If no active trip with the specified ID exists.
      */
-    async getTrip(id: number, client : Pool | PoolClient = pool): Promise<Trip> {
+    async getTrip(id: number, client : Pool | PoolClient = pool, includeInactive : boolean = false): Promise<Trip> {
         const tripResponse = await client.query<TripRow>(`
             SELECT *
             FROM Trips
             WHERE id = $1
-            AND active = true;
-        `, [id]);
+            AND (active = true OR $2 = true);
+        `, [id, includeInactive]);
 
         if (tripResponse.rowCount === 0) {
             throw new NotFoundError('Trip', id);
@@ -471,7 +471,6 @@ class Trips {
             JOIN tripTag tt ON tt.tripId = t.id
             JOIN tripTags tags ON tt.tagId = tags.id
             WHERE t.id = $1
-            AND t.active = true
             AND tags.active = true;
         `, [tripId]);
 

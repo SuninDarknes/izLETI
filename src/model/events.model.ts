@@ -1,5 +1,5 @@
 import pool from '../connect'
-import { NotFoundError, RoleError, StateError } from '../errors'
+import { CapacityError, NotFoundError, RoleError, StateError } from '../errors'
 import { Trip, trips } from './trips.model'
 import { addons, EventAddon, NewAddon, NewEventAddon } from './addons.model'
 import { Pool, PoolClient } from 'pg'
@@ -247,7 +247,7 @@ class Events {
         }
 
         let [trip, availableAddons, availableGuides] = [
-            await trips.getTrip(response.rows[0].tripid, client),
+            await trips.getTrip(response.rows[0].tripid, client, true),
             await addons.getEventAddons(id, client),
             await users.getEventGuides(id, client)
         ];
@@ -512,27 +512,59 @@ class Events {
     }
 
     /**
-     * Updates an existing event.
+     * Updates an existing event that is not yet completed or cancelled.
+     * Hidden stays hidden. For scheduled or full, the actual state is derived from the remaining capacity.
+     * Use completeEvent or cancelEvent to complete or cancel an event.
      * @throws {NotFoundError} If the event is not found.
+     * @throws {StateError} If the event is already completed or cancelled, or the new state is not allowed.
+     * @throws {CapacityError} If the new capacity is lower than the number of reserved places.
     */
     async editEvent(event : EditEvent) : Promise<void> {
-        let response = await pool.query(`
-            UPDATE events
-            SET
-                startDateTime = $2,
-                capacity = $3,
-                stateId = (SELECT id FROM eventStates where LOWER(name) = LOWER($4))
-            WHERE id = $1;
-        `,
-        [
-            event.id,
-            event.startDateTime,
-            event.capacity,
-            event.state as string
-        ]);
+        const editableStates = [EventState.Hidden, EventState.Scheduled, EventState.Full];
+        if (!editableStates.includes(event.state)) {
+            throw new StateError('Event', 'hidden, scheduled ili full', event.state);
+        }
 
-        if (!response.rowCount) {
-            throw new NotFoundError('Event', event.id);
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+
+            // locks the event, so no reservation can be made or changed while we check the capacity
+            await this.lockOpenEvent(event.id, client);
+
+            await client.query(`
+                UPDATE events
+                SET
+                    startDateTime = $2,
+                    capacity = $3
+                WHERE id = $1;
+            `,
+            [
+                event.id,
+                event.startDateTime,
+                event.capacity
+            ]);
+
+            // new capacity minus pending and confirmed people; if negative, the rollback undoes the update
+            const remainingCapacity = await this.getRemainingEventCapacity(event.id, client);
+            if (remainingCapacity < 0) {
+                throw new CapacityError("Event", event.capacity, event.capacity - remainingCapacity);
+            }
+
+            let newState = EventState.Hidden;
+            if (event.state !== EventState.Hidden) {
+                newState = remainingCapacity === 0 ? EventState.Full : EventState.Scheduled;
+            }
+            await this.setEventState(event.id, newState, client);
+
+            await client.query('COMMIT');
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        }
+        finally {
+            client.release();
         }
     }
 
@@ -637,6 +669,12 @@ class Events {
         try {
             await client.query('BEGIN');
             await this.lockOpenEvent(eventId, client);
+
+            // checks that the event is in the past
+            const started = await client.query(
+                'SELECT 1 FROM events WHERE id = $1 AND startDateTime <= CURRENT_TIMESTAMP',
+                [eventId]);
+            if (!started.rowCount) throw new Error('Event has not started yet');
 
             let completed = await client.query(`
                 UPDATE reservations

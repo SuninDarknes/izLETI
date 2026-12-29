@@ -51,6 +51,9 @@ function rowToReservation(row : ReservationRow, user : User, event : Event, guid
 
 class Reservations {
 
+    /**
+     * Checks whether a reservation with the id exists.
+     */
     async exists(id : number, client : Pool | PoolClient = pool) : Promise<boolean> {
         let response = await client.query(`
             SELECT id
@@ -62,6 +65,16 @@ class Reservations {
         return response.rowCount != 0;
     }
 
+    /**
+     * Creates a pending reservation with its addons in a single transaction.
+     * Marks the event as full if the reservation takes the last places.
+     * @returns Id of the created reservation.
+     * @throws {NotFoundError} If the user, event guide or event addon is not found.
+     * @throws {StateError} If the event is not scheduled.
+     * @throws {CapacityError} If the event or an addon does not have enough capacity.
+     * @throws {RangeError} If an addon quantity is not a positive integer.
+     * @throws {Error} If the event does not exist, has passed or its trip is inactive.
+     */
     async createReservation(
         numPeople : number,
         userId : number,
@@ -75,6 +88,13 @@ class Reservations {
 
             // we reserve the event for updating to avoid race condition
             await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [eventId]);
+
+            // check whether the event is active and in the future
+            const bookable = await client.query(`
+                SELECT 1 FROM events e JOIN trips t ON t.id = e.tripId
+                WHERE e.id = $1 AND t.active AND e.startDateTime > CURRENT_TIMESTAMP
+            `, [eventId]);
+            if (!bookable.rowCount) throw new Error('Event is not open for booking because it is inactive or has passed.');
 
             if (!(await users.exists(userId, client))) {
                 throw new NotFoundError("User", userId);
@@ -128,6 +148,11 @@ class Reservations {
         }
     }
 
+    /**
+     * Gets a reservation by id, including its user, event, guide and chosen addons.
+     * @returns The reservation
+     * @throws {NotFoundError} If the reservation is not found.
+     */
     async getReservation(id : number, client : Pool | PoolClient = pool) {
         let response = await client.query<ReservationRow>(`
             SELECT r.id, r.numPeople, r.createdAt, r.userId, r.eventId, LOWER(s.name) AS state, eg.guideId AS guideId
@@ -153,6 +178,14 @@ class Reservations {
         return rowToReservation(row, user, event, guide, chosenAddons);
     }
 
+    /**
+     * Updates the number of people, guide and addons of a pending or confirmed reservation.
+     * If chosenAddons is omitted, the current addons are kept, with quantities capped at numPeople.
+     * @throws {NotFoundError} If the reservation, event guide or event addon is not found.
+     * @throws {StateError} If the reservation is not pending or confirmed.
+     * @throws {CapacityError} If the event or an addon does not have enough capacity.
+     * @throws {RangeError} If an addon quantity is not a positive integer.
+     */
     async editReservation(
         reservationId : number,
         numPeople : number,
@@ -163,11 +196,20 @@ class Reservations {
         try {
             await client.query('BEGIN');
 
+            // we reserve the event for updating to avoid race condition
+            await client.query(`
+                SELECT e.id FROM events e
+                JOIN reservations r ON r.eventId = e.id
+                WHERE r.id = $1
+                FOR UPDATE OF e
+            `, [reservationId]);
+
             let currentReservation = await this.getReservation(reservationId, client);
             let eventId = currentReservation.event.id;
 
-            // we reserve the event for updating to avoid race condition
-            await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [eventId]);
+            if (!capacityAffectingStates.includes(currentReservation.state)) {
+                throw new StateError('Reservation', ReservationState.Pending, currentReservation.state);
+            }
 
             if (!(await users.eventGuideExists(chosenEventGuideId, eventId, client))) {
                 throw new NotFoundError("EventGuide", chosenEventGuideId);
@@ -206,6 +248,12 @@ class Reservations {
                     await addons.addReservationAddon(reservationId, addon, client);
                 }
             }
+            else {
+                // make sure there are not more addons than people
+                await client.query(
+                    'UPDATE reservationAddon SET quantity = LEAST(quantity, $2) WHERE reservationId = $1',
+                    [reservationId, numPeople]);
+            }
 
             await client.query('COMMIT');
         }
@@ -218,6 +266,11 @@ class Reservations {
         }
     }
 
+    /**
+     * Gets all reservations of a user, newest first.
+     * @returns Array of reservations
+     * @throws {NotFoundError} If the user does not exist.
+     */
     async getUserReservations(userId : number) : Promise<Reservation[]> {
         if (!(await users.exists(userId))) {
             throw new NotFoundError("User", userId);
@@ -238,15 +291,27 @@ class Reservations {
         return reservations;
     }
 
+    /**
+     * Changes the state of a reservation and updates the event between scheduled and full.
+     * Does not check whether the state transition is allowed, the caller must do that.
+     * @throws {NotFoundError} If the reservation is not found.
+     * @throws {CapacityError} If the new state takes up places and the event does not have enough.
+     */
     async setReservationState(id : number, state : ReservationState) {
         const client = await pool.connect();
 
         try {
             await client.query('BEGIN');
-            let reservation = await this.getReservation(id, client);
 
             // we reserve the event for updating to avoid race condition
-            await client.query('SELECT id FROM events WHERE id = $1 FOR UPDATE', [reservation.event.id]);
+            await client.query(`
+                SELECT e.id FROM events e
+                JOIN reservations r ON r.eventId = e.id
+                WHERE r.id = $1
+                FOR UPDATE OF e
+            `, [id]);
+
+            let reservation = await this.getReservation(id, client);
 
 
             if (!capacityAffectingStates.find((s) => s === reservation.state) && capacityAffectingStates.find((s) => s === state)) {
@@ -306,6 +371,11 @@ class Reservations {
         return reservations;
     }
 
+    /**
+     * Gets all reservations of an event, ordered by id.
+     * @returns Array of reservations, or an empty array if the event has none.
+     * @throws {NotFoundError} If the event is not found.
+     */
     async getEventReservations(eventId : number, client : Pool | PoolClient = pool) : Promise<Reservation[]> {
         let response = await client.query<{id : number | null}>(`
             SELECT r.id
