@@ -185,6 +185,16 @@ class Ratings {
         return rowToSummary(response.rows[0]);
     }
 
+    async getReservationRatingStatus(reservationId : number) : Promise<{trip : boolean, guide : boolean}> {
+        const response = await pool.query<{trip : boolean, guide : boolean}>(`
+            SELECT
+                EXISTS (SELECT 1 FROM tripRatings WHERE reservationId = $1 AND active = true) AS trip,
+                EXISTS (SELECT 1 FROM guideRatings WHERE reservationId = $1 AND active = true) AS guide;
+        `, [reservationId]);
+
+        return response.rows[0];
+    }
+
     // ======================================================================================================================
     // =====================================================SHARED===========================================================
     // ======================================================================================================================

@@ -86,7 +86,13 @@ export type TripEventOption = {
     id : number,
     startDateTime : Date,
     capacity : number,
-    guides : { eventGuideId : number, name : string }[]
+    guides : {
+        eventGuideId : number,
+        name : string,
+        averageRating : number | null,
+        ratingCount : number,
+        languages : string[]
+    }[]
 }
 
 function rowToEvent(row : EventRow, trip : Trip, availableAddons : EventAddon[], availableGuides : User[]) : Event {
@@ -307,6 +313,32 @@ class Events {
                                 'name', COALESCE(
                                     NULLIF(TRIM(COALESCE(g.firstName, '') || ' ' || COALESCE(g.lastName, '')), ''),
                                     g.username
+                                ),
+                                'averageRating', (
+                                    SELECT ROUND(AVG(gr.rating), 1)::float
+                                    FROM guideRatings gr
+                                    JOIN reservations ratedReservation ON ratedReservation.id = gr.reservationId
+                                    JOIN eventGuides ratedGuide ON ratedGuide.id = ratedReservation.eventGuideId
+                                    WHERE ratedGuide.guideId = g.id
+                                    AND gr.active = true
+                                ),
+                                'ratingCount', (
+                                    SELECT COUNT(*)::integer
+                                    FROM guideRatings gr
+                                    JOIN reservations ratedReservation ON ratedReservation.id = gr.reservationId
+                                    JOIN eventGuides ratedGuide ON ratedGuide.id = ratedReservation.eventGuideId
+                                    WHERE ratedGuide.guideId = g.id
+                                    AND gr.active = true
+                                ),
+                                'languages', COALESCE(
+                                    (
+                                        SELECT json_agg(l.name ORDER BY l.name)
+                                        FROM guideLanguage gl
+                                        JOIN languages l ON l.id = gl.languageId
+                                        WHERE gl.userId = g.id
+                                        AND l.active = true
+                                    ),
+                                    '[]'::json
                                 )
                             )
                             ORDER BY g.firstName NULLS LAST, g.lastName NULLS LAST, g.username

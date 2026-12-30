@@ -23,6 +23,7 @@
     .bg-light-pozadina {
       background-color: #d0e8e3;
     }
+    .guide-details { border-left: .25rem solid #8f81ca; }
   </style>
 </head>
 <body class="d-flex flex-column min-vh-100">
@@ -98,6 +99,7 @@
               <option value="">Odaberite vodiča</option>
             </select>
           </div>
+          <div class="col-12 d-none" id="guide-details" aria-live="polite"></div>
         </div>
       </div>
 
@@ -186,10 +188,51 @@
     const cancelBtn = document.getElementById('event-cancel-btn');
     const numPeople = document.getElementById('num-people');
     const guideSelect = document.getElementById('event-guide');
+    const guideDetails = document.getElementById('guide-details');
     const reserveButton = document.getElementById('reserve-button');
     const eventAddons = document.getElementById('event-addons');
     const tripId = <%- JSON.stringify(trip.id) %>;
     let activeAddonRequest = 0;
+    let currentGuides = [];
+
+    function formatGuideRating(guide) {
+      return guide.averageRating === null
+        ? 'Još nema ocjena'
+        : `★ ${Number(guide.averageRating).toLocaleString('hr-HR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} / 5 (${guide.ratingCount} ocjena)`;
+    }
+
+    function renderGuideDetails(guide) {
+      guideDetails.replaceChildren();
+      if (!guide) {
+        guideDetails.classList.add('d-none');
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'guide-details rounded bg-light p-3';
+
+      const rating = document.createElement('p');
+      rating.className = 'mb-2';
+      const ratingLabel = document.createElement('strong');
+      ratingLabel.textContent = 'Ocjena: ';
+      rating.append(ratingLabel);
+      rating.append(formatGuideRating(guide));
+
+      const languages = document.createElement('p');
+      languages.className = 'mb-0';
+      const languagesLabel = document.createElement('strong');
+      languagesLabel.textContent = 'Jezici: ';
+      languages.append(languagesLabel);
+      languages.append(
+        Array.isArray(guide.languages) && guide.languages.length > 0
+          ? guide.languages.join(', ')
+          : 'Nisu navedeni'
+      );
+
+      card.append(rating, languages);
+      guideDetails.append(card);
+      guideDetails.classList.remove('d-none');
+    }
 
     function recalc() {
       const maxPeople = Number(numPeople.max) || 1;
@@ -233,11 +276,18 @@
         : '1';
 
       guideSelect.replaceChildren(new Option('Odaberite vodiča', ''));
-      const guides = eventId ? JSON.parse(selectedOption.dataset.guides ?? '[]') : [];
-      for (const guide of guides) {
-        guideSelect.add(new Option(guide.name, String(guide.eventGuideId)));
+      currentGuides = eventId ? JSON.parse(selectedOption.dataset.guides ?? '[]') : [];
+      for (const guide of currentGuides) {
+        const guideLanguages = Array.isArray(guide.languages) && guide.languages.length > 0
+          ? guide.languages.join(', ')
+          : 'jezici nisu navedeni';
+        guideSelect.add(new Option(
+          `${guide.name} · ${formatGuideRating(guide)} · ${guideLanguages}`,
+          String(guide.eventGuideId)
+        ));
       }
-      guideSelect.disabled = !eventId || guides.length === 0;
+      guideSelect.disabled = !eventId || currentGuides.length === 0;
+      renderGuideDetails(null);
       reserveButton.disabled = guideSelect.disabled || capacity === 0;
 
       eventAddons.replaceChildren();
@@ -265,6 +315,13 @@
         console.error('Could not load event add-ons:', error);
         eventAddons.textContent = 'Dodaci se ne mogu učitati. Pokušajte ponovno.';
       }
+    });
+
+    guideSelect.addEventListener('change', () => {
+      const selectedGuide = currentGuides.find(
+        guide => String(guide.eventGuideId) === guideSelect.value
+      );
+      renderGuideDetails(selectedGuide);
     });
 
     numPeople.addEventListener('input', recalc);

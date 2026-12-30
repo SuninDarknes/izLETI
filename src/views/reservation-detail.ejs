@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>izLETI – Detalji rezervacije #<%= reservation.id %></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .reservation-detail { border-top: .35rem solid #8f81ca; }
+    .detail-label { color: #6c757d; font-size: .9rem; }
+    .rating-stars { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: .15rem; }
+    .rating-star-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .rating-star-label { color: #adb5bd; cursor: pointer; font-size: 2rem; line-height: 1; }
+    .rating-star-input:checked ~ .rating-star-label,
+    .rating-star-label:hover,
+    .rating-star-label:hover ~ .rating-star-label { color: #f5b301; }
+    .rating-star-input:focus-visible + .rating-star-label { outline: 2px solid #563d7c; outline-offset: 3px; }
+  </style>
+</head>
+<body class="d-flex flex-column min-vh-100 bg-light">
+  <%- include("./partials/header.ejs") %>
+
+  <main class="container flex-grow-1 py-4">
+    <a class="link-secondary text-decoration-none" href="/reservations">&larr; Natrag na moje rezervacije</a>
+
+    <% if (notice) { %>
+      <div class="alert alert-success mt-3" role="status"><%= notice %></div>
+    <% } %>
+    <% if (error) { %>
+      <div class="alert alert-danger mt-3" role="alert"><%= error %></div>
+    <% } %>
+
+    <%
+      const stateLabels = {
+        pending: "Na čekanju",
+        confirmed: "Potvrđena",
+        rejected: "Odbijena",
+        cancelled: "Otkazana",
+        completed: "Završena"
+      };
+      const stateClasses = {
+        pending: "text-bg-warning",
+        confirmed: "text-bg-success",
+        rejected: "text-bg-danger",
+        cancelled: "text-bg-secondary",
+        completed: "text-bg-primary"
+      };
+      const eventDate = new Date(reservation.event.startDateTime);
+      const isCancellable = ["pending", "confirmed"].includes(reservation.state) && eventDate > new Date();
+      const addonTotal = reservation.chosenAddons.reduce((sum, addon) => sum + addon.price * addon.quantity, 0);
+      const tripTotal = reservation.event.trip.basePrice * reservation.numPeople;
+      const eur = (amount) => Number(amount).toLocaleString("hr-HR", {
+        style: "currency", currency: "EUR", minimumFractionDigits: 2
+      });
+      const guideName = [reservation.guide.firstName, reservation.guide.lastName].filter(Boolean).join(" ") || reservation.guide.username;
+    %>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mt-3 mb-4">
+      <div>
+        <p class="text-uppercase small fw-semibold text-secondary mb-1">Rezervacija #<%= reservation.id %></p>
+        <h1 class="h2 mb-1"><%= reservation.event.trip.name %></h1>
+        <p class="text-body-secondary mb-0">
+          <%= eventDate.toLocaleString("hr-HR", { dateStyle: "full", timeStyle: "short" }) %>
+        </p>
+      </div>
+      <span class="badge fs-6 <%= stateClasses[reservation.state] || 'text-bg-secondary' %>">
+        <%= stateLabels[reservation.state] || reservation.state %>
+      </span>
+    </div>
+
+    <div class="row g-4">
+      <div class="col-lg-8">
+        <section class="card reservation-detail shadow-sm mb-4">
+          <div class="card-body p-4">
+            <h2 class="h5 mb-4">Informacije o izletu</h2>
+            <p><%= reservation.event.trip.description %></p>
+            <dl class="row mb-0">
+              <dt class="col-sm-4 detail-label">Vodič</dt>
+              <dd class="col-sm-8"><%= guideName %></dd>
+              <dt class="col-sm-4 detail-label">Trajanje</dt>
+              <dd class="col-sm-8">
+                <%= reservation.event.trip.durationMinutes ? `${reservation.event.trip.durationMinutes} min` : "Nije navedeno" %>
+              </dd>
+              <dt class="col-sm-4 detail-label">Mjesto okupljanja</dt>
+              <dd class="col-sm-8">
+                <a href="https://www.google.com/maps?q=<%= reservation.event.trip.meetingPointLatitude %>,<%= reservation.event.trip.meetingPointLongitude %>"
+                   target="_blank" rel="noopener noreferrer">
+                  Prikaži na karti
+                </a>
+              </dd>
+              <dt class="col-sm-4 detail-label">Broj osoba</dt>
+              <dd class="col-sm-8"><%= reservation.numPeople %></dd>
+              <dt class="col-sm-4 detail-label">Rezervirano</dt>
+              <dd class="col-sm-8 mb-0">
+                <%= new Date(reservation.createdAt).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>
+              </dd>
+            </dl>
+          </div>
+        </section>
+
+        <% if (reservation.event.trip.activities.length > 0) { %>
+          <section class="card shadow-sm mb-4">
+            <div class="card-body p-4">
+              <h2 class="h5 mb-3">Aktivnosti u izletu</h2>
+              <ul class="list-group list-group-flush">
+                <% reservation.event.trip.activities.forEach(activity => { %>
+                  <li class="list-group-item px-0">
+                    <strong><%= activity.name %></strong>
+                    <% if (activity.description) { %><p class="text-body-secondary small mb-0 mt-1"><%= activity.description %></p><% } %>
+                  </li>
+                <% }); %>
+              </ul>
+            </div>
+          </section>
+        <% } %>
+
+        <% if (reservation.chosenAddons.length > 0) { %>
+          <section class="card shadow-sm mb-4">
+            <div class="card-body p-4">
+              <h2 class="h5 mb-3">Odabrani dodaci</h2>
+              <ul class="list-group list-group-flush">
+                <% reservation.chosenAddons.forEach(addon => { %>
+                  <li class="list-group-item d-flex justify-content-between gap-3 px-0">
+                    <span><%= addon.name %> × <%= addon.quantity %></span>
+                    <strong><%= eur(addon.price * addon.quantity) %></strong>
+                  </li>
+                <% }); %>
+              </ul>
+            </div>
+          </section>
+        <% } %>
+
+        <% if (reservation.state === "completed") { %>
+          <section class="card shadow-sm mb-4">
+            <div class="card-body p-4">
+              <h2 class="h5 mb-1">Ocijenite svoje iskustvo</h2>
+              <p class="text-body-secondary mb-4">Vaše ocjene pomažu drugim putnicima pri odabiru.</p>
+              <div class="row g-4">
+                <% [
+                  { kind: "trip", title: "Izlet", alreadyRated: ratingStatus.trip },
+                  { kind: "guide", title: `Vodiča: ${guideName}`, alreadyRated: ratingStatus.guide }
+                ].forEach(item => { %>
+                  <div class="col-md-6">
+                    <h3 class="h6"><%= item.title %></h3>
+                    <% if (item.alreadyRated) { %>
+                      <p class="text-success mb-0">Hvala, već ste poslali ocjenu.</p>
+                    <% } else { %>
+                      <form method="post" action="/reservations/<%= reservation.id %>/rating/<%= item.kind %>">
+                        <fieldset class="mb-3">
+                          <legend class="form-label fs-6">Ocjena</legend>
+                          <div class="rating-stars">
+                            <% [5, 4, 3, 2, 1].forEach(value => { %>
+                              <input class="rating-star-input" type="radio" name="rating" value="<%= value %>"
+                                     id="rating-<%= item.kind %>-<%= value %>" required>
+                              <label class="rating-star-label" for="rating-<%= item.kind %>-<%= value %>"
+                                     aria-label="<%= value %> zvjezdica" title="<%= value %> od 5">
+                                <span aria-hidden="true">★</span>
+                              </label>
+                            <% }); %>
+                          </div>
+                        </fieldset>
+                        <label class="form-label" for="comment-<%= item.kind %>">Komentar (neobavezno)</label>
+                        <textarea class="form-control mb-3" id="comment-<%= item.kind %>" name="comment"
+                                  rows="3" maxlength="1000"></textarea>
+                        <button class="btn btn-dark" type="submit">Pošalji ocjenu</button>
+                      </form>
+                    <% } %>
+                  </div>
+                <% }); %>
+              </div>
+            </div>
+          </section>
+        <% } %>
+      </div>
+
+      <aside class="col-lg-4">
+        <section class="card shadow-sm mb-4">
+          <div class="card-body p-4">
+            <h2 class="h5 mb-3">Cijena rezervacije</h2>
+            <div class="d-flex justify-content-between mb-2">
+              <span><%= eur(reservation.event.trip.basePrice) %> × <%= reservation.numPeople %> osoba</span>
+              <span><%= eur(tripTotal) %></span>
+            </div>
+            <% if (addonTotal > 0) { %>
+              <div class="d-flex justify-content-between mb-3">
+                <span>Dodaci</span><span><%= eur(addonTotal) %></span>
+              </div>
+            <% } %>
+            <div class="border-top pt-3 d-flex justify-content-between">
+              <strong>Ukupno</strong><strong><%= eur(tripTotal + addonTotal) %></strong>
+            </div>
+          </div>
+        </section>
+
+        <% if (isCancellable) { %>
+          <section class="card border-danger-subtle shadow-sm">
+            <div class="card-body p-4">
+              <h2 class="h5">Otkazivanje</h2>
+              <p class="text-body-secondary small">Rezervaciju možete otkazati prije početka izleta.</p>
+              <form method="post" action="/reservations/<%= reservation.id %>/cancel"
+                    onsubmit="return confirm('Jeste li sigurni da želite otkazati ovu rezervaciju?');">
+                <button class="btn btn-outline-danger" type="submit">Otkaži rezervaciju</button>
+              </form>
+            </div>
+          </section>
+        <% } %>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

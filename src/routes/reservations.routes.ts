@@ -1,8 +1,9 @@
 import { Request, Response, Router } from "express";
 import { reservations, ReservationState } from "../model/reservations.model";
 import { requireOrganizer } from "../middleware/authorization";
-import { NotFoundError, StateError } from "../errors";
+import { AlreadyRatedError, NotFoundError, StateError } from "../errors";
 import { sendReservationConfirmation } from "../mail";
+import { ratings } from "../model/ratings.model";
 
 const router: Router = Router();
 
@@ -97,9 +98,110 @@ router.post("/:id/reject", requireOrganizer, async (req: Request, res: Response)
     await handleDecision(req, res, ReservationState.Rejected, "Rezervacija je odbijena, mjesta su oslobođena.");
 });
 
-router.get("/:id", (req: Request, res: Response) => {
-    // res.render("");
-    return res.sendStatus(200);
+router.get("/:id", async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const userId = Number(req.session.user?.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    try {
+        const reservation = await reservations.getReservation(id);
+        if (reservation.user.id !== userId) {
+            res.sendStatus(404);
+            return;
+        }
+
+        const ratingStatus = await ratings.getReservationRatingStatus(id);
+        res.render("reservation-detail", {
+            reservation,
+            ratingStatus,
+            notice: typeof req.query.notice === "string" ? req.query.notice : null,
+            error: typeof req.query.error === "string" ? req.query.error : null,
+        });
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+        console.error("Could not load reservation details:", error);
+        res.status(500).send("Rezervacija se trenutno ne može učitati.");
+    }
+});
+
+router.post("/:id/cancel", async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const userId = Number(req.session.user?.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        res.sendStatus(400);
+        return;
+    }
+
+    try {
+        await reservations.cancelReservation(id, userId);
+        res.redirect(`/reservations/${id}?notice=${encodeURIComponent("Rezervacija je otkazana.")}`);
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+        if (error instanceof StateError) {
+            res.redirect(`/reservations/${id}?error=${encodeURIComponent("Ovu rezervaciju više nije moguće otkazati.")}`);
+            return;
+        }
+        console.error("Could not cancel reservation:", error);
+        res.redirect(`/reservations/${id}?error=${encodeURIComponent("Rezervacija nije otkazana. Pokušajte ponovno.")}`);
+    }
+});
+
+async function handleRating(req: Request, res: Response, kind: "trip" | "guide") {
+    const id = Number(req.params.id);
+    const userId = Number(req.session.user?.id);
+    const rating = Number(req.body.rating);
+    const comment = typeof req.body.comment === "string" ? req.body.comment.trim() : "";
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isInteger(rating) || rating < 1 || rating > 5 || comment.length > 1000) {
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            res.sendStatus(400);
+            return;
+        }
+        res.redirect(`/reservations/${id}?error=${encodeURIComponent("Unesite ocjenu od 1 do 5 i komentar do 1000 znakova.")}`);
+        return;
+    }
+
+    try {
+        const newRating = { reservationId: id, rating, comment: comment || null };
+        if (kind === "trip") {
+            await ratings.createTripRating(userId, newRating);
+        } else {
+            await ratings.createGuideRating(userId, newRating);
+        }
+        const subject = kind === "trip" ? "izlet" : "vodič";
+        res.redirect(`/reservations/${id}?notice=${encodeURIComponent(`Hvala na ocjeni za ${subject}.`)}`);
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.sendStatus(404);
+            return;
+        }
+        if (error instanceof StateError) {
+            res.redirect(`/reservations/${id}?error=${encodeURIComponent("Ocjenjivanje je dostupno nakon završetka izleta.")}`);
+            return;
+        }
+        if (error instanceof AlreadyRatedError) {
+            res.redirect(`/reservations/${id}?error=${encodeURIComponent("Već ste poslali ocjenu.")}`);
+            return;
+        }
+        console.error(`Could not save ${kind} rating:`, error);
+        res.redirect(`/reservations/${id}?error=${encodeURIComponent("Ocjena nije spremljena. Pokušajte ponovno.")}`);
+    }
+}
+
+router.post("/:id/rating/trip", async (req: Request, res: Response) => {
+    await handleRating(req, res, "trip");
+});
+
+router.post("/:id/rating/guide", async (req: Request, res: Response) => {
+    await handleRating(req, res, "guide");
 });
 
 

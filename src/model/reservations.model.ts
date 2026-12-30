@@ -354,6 +354,51 @@ class Reservations {
         }
     }
 
+    /**
+     * Cancels a user's pending or confirmed reservation before its event starts.
+     * @throws {NotFoundError} If the reservation does not belong to the user.
+     * @throws {StateError} If the reservation cannot be cancelled.
+     */
+    async cancelReservation(id : number, userId : number) : Promise<void> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`
+                SELECT e.id FROM events e
+                JOIN reservations r ON r.eventId = e.id
+                WHERE r.id = $1
+                FOR UPDATE OF e
+            `, [id]);
+
+            const reservation = await this.getReservation(id, client);
+            if (reservation.user.id !== userId) {
+                throw new NotFoundError("Reservation", id);
+            }
+            if (!capacityAffectingStates.includes(reservation.state) || reservation.event.startDateTime <= new Date()) {
+                throw new StateError("Reservation", "pending or confirmed before the event starts", reservation.state);
+            }
+
+            await client.query(`
+                UPDATE reservations
+                SET stateId = (SELECT id FROM reservationStates WHERE LOWER(name) = LOWER($2))
+                WHERE id = $1;
+            `, [id, ReservationState.Cancelled]);
+
+            if (await events.getEventState(reservation.event.id, client) === EventState.Full) {
+                await events.setEventState(reservation.event.id, EventState.Scheduled, client);
+            }
+
+            await client.query('COMMIT');
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        }
+        finally {
+            client.release();
+        }
+    }
+
     /** Rezervacije u zadanom stanju, kroz sve dogadaje. Najstarije prve. */
     async getReservationsByState(state : ReservationState, client : Pool | PoolClient = pool) : Promise<Reservation[]> {
         let response = await client.query<{id : number}>(`
