@@ -11,6 +11,7 @@ import reservationsRouter from "./routes/reservations.routes";
 import tripsRouter from "./routes/trips.routes";
 import dashboardRouter from "./routes/dashboard.routes"
 import adminRouter from "./routes/admin.routes"
+import locationRouter from "./routes/location.routes"
 import { requireAdmin, requireLogin, requireOrganizer, requireOwner } from "./middleware/authorization.js";
 import { GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_MAP_ID } from "./google-auth.config";
 
@@ -90,6 +91,7 @@ app.use("/activities", requireOrganizer, activitiesRouter);
 app.use("/trips", tripsRouter);
 app.use("/dashboard", requireOwner, dashboardRouter)
 app.use("/admin", requireAdmin, adminRouter)
+app.use("/location", requireLogin, locationRouter)
 
 const PORT = Number(process.env.PORT ?? 8080);
 app.listen(PORT, () => {
