@@ -1,6 +1,4 @@
-// Salje probnu potvrdu rezervacije, bez mijenjanja stanja u bazi.
 // npm run mail:test -- [adresa] [idRezervacije]
-// Bez argumenata uzima prvu rezervaciju na cekanju i salje na adresu njenog korisnika.
 
 import pool from "./connect";
 import { sendReservationConfirmation } from "./mail";

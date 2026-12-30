@@ -70,8 +70,7 @@ async function handleDecision(req: Request, res: Response, state: ReservationSta
 
         await reservations.setReservationState(id, state);
 
-        // Potvrda ide mailom, odbijanje ne. Neuspjelo slanje ne rusi obradu,
-        // nego se samo javi organizatoru (UC-07, tok 4a).
+        // mail samo kod potvrde (UC-07, tok 4a)
         let message = notice;
         if (state === ReservationState.Confirmed && !(await sendReservationConfirmation(reservation))) {
             message = `${notice} E-pošta nije poslana.`;

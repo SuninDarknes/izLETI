@@ -1,8 +1,7 @@
 import nodemailer, { Transporter } from "nodemailer";
 import { Reservation } from "./model/reservations.model";
 
-// Postavke dolaze iz .env. Bez SMTP_HOST se mail ne salje nego ispisuje u konzolu,
-// pa aplikacija radi i dok posluzitelj za e-postu nije postavljen.
+// Bez SMTP_HOST mail se samo ispise u konzolu.
 const host = process.env.SMTP_HOST;
 const port = Number(process.env.SMTP_PORT ?? 587);
 const user = process.env.SMTP_USER;
@@ -20,7 +19,7 @@ function getTransporter(): Transporter | null {
         transporter = nodemailer.createTransport({
             host: host,
             port: port,
-            secure: port === 465, // na 465 ide TLS odmah, ostali portovi ga podizu kroz STARTTLS
+            secure: port === 465,
             auth: user ? { user: user, pass: pass } : undefined,
         });
     }
@@ -79,11 +78,7 @@ function confirmationBody(reservation: Reservation): string {
     return lines.join("\n");
 }
 
-/**
- * Salje korisniku potvrdu rezervacije. Nikad ne baca, jer UC-07 trazi da promjena
- * stanja uspije i kad e-posta ne prode.
- * @returns true ako je posluzitelj prihvatio poruku. To ne znaci da je i dostavljena.
- */
+// Ne baca gresku, nego vraca false (UC-07, tok 4a).
 export async function sendReservationConfirmation(reservation: Reservation): Promise<boolean> {
     let subject = `Potvrda rezervacije - ${reservation.event.trip.name}`;
     let body = confirmationBody(reservation);
