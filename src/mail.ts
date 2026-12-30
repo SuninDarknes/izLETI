@@ -48,16 +48,22 @@ function totalAmount(reservation: Reservation): number {
     return Number(reservation.event.trip.basePrice) * reservation.numPeople + addons;
 }
 
+// Podaci o terminu, isti u obje poruke.
+function eventLines(reservation: Reservation): string[] {
+    return [
+        `Izlet: ${reservation.event.trip.name}`,
+        `Termin: ${formatDateTime(reservation.event.startDateTime)}`,
+        `Broj osoba: ${reservation.numPeople}`,
+    ];
+}
+
 function confirmationBody(reservation: Reservation): string {
-    let event = reservation.event;
     let lines = [
         `Poštovani ${fullName(reservation.user)},`,
         "",
         "vaša rezervacija je potvrđena.",
         "",
-        `Izlet: ${event.trip.name}`,
-        `Termin: ${formatDateTime(event.startDateTime)}`,
-        `Broj osoba: ${reservation.numPeople}`,
+        ...eventLines(reservation),
         `Vodič: ${fullName(reservation.guide)}`,
     ];
 
@@ -79,19 +85,37 @@ function confirmationBody(reservation: Reservation): string {
     return lines.join("\n");
 }
 
+// Bez iznosa i dodatnih usluga: rezervacija ne vrijedi pa se ništa ne naplaćuje.
+function rejectionBody(reservation: Reservation): string {
+    let lines = [
+        `Poštovani ${fullName(reservation.user)},`,
+        "",
+        "nažalost, vaša rezervacija nije prihvaćena.",
+        "",
+        ...eventLines(reservation),
+        "",
+        "Mjesta nisu rezervirana i ništa se ne naplaćuje.",
+        "Možete rezervirati drugi termin ili se obratiti organizatoru.",
+        "",
+        "izLETI",
+    ];
+
+    return lines.join("\n");
+}
+
 /**
- * Salje korisniku potvrdu rezervacije. Nikad ne baca, jer UC-07 trazi da promjena
- * stanja uspije i kad e-posta ne prode.
+ * Salje poruku o rezervaciji. Nikad ne baca, jer UC-07 trazi da promjena stanja
+ * uspije i kad e-posta ne prode.
+ * @param label naziv poruke za zapis u konzoli, zenskog roda
  * @returns true ako je posluzitelj prihvatio poruku. To ne znaci da je i dostavljena.
  */
-export async function sendReservationConfirmation(reservation: Reservation): Promise<boolean> {
-    let subject = `Potvrda rezervacije - ${reservation.event.trip.name}`;
-    let body = confirmationBody(reservation);
+async function send(reservation: Reservation, subject: string, body: string, label: string): Promise<boolean> {
     let mailer = getTransporter();
 
     if (!mailer || !from) {
         let missing = !host ? "SMTP_HOST" : "MAIL_FROM";
-        console.log(`[mail] ${missing} nije postavljen, potvrda za rezervaciju ${reservation.id} nije poslana.`);
+        console.log(`[mail] ${missing} nije postavljen,`
+            + ` ${label.toLowerCase()} za rezervaciju ${reservation.id} nije poslana.`);
         console.log(`[mail] Za: ${reservation.user.email}\n[mail] Predmet: ${subject}\n${body}`);
         return false;
     }
@@ -104,12 +128,30 @@ export async function sendReservationConfirmation(reservation: Reservation): Pro
             text: body,
         });
 
-        console.log(`[mail] Potvrda za rezervaciju ${reservation.id}`
+        console.log(`[mail] ${label} za rezervaciju ${reservation.id}`
             + ` predana posluzitelju za ${reservation.user.email}.`);
 
         return true;
     } catch (error) {
-        console.error(`[mail] Potvrda za rezervaciju ${reservation.id} nije poslana:`, error);
+        console.error(`[mail] ${label} za rezervaciju ${reservation.id} nije poslana:`, error);
         return false;
     }
+}
+
+/** Potvrda korisniku nakon sto organizator prihvati rezervaciju. */
+export async function sendReservationConfirmation(reservation: Reservation): Promise<boolean> {
+    return send(
+        reservation,
+        `Potvrda rezervacije - ${reservation.event.trip.name}`,
+        confirmationBody(reservation),
+        "Potvrda");
+}
+
+/** Obavijest korisniku nakon sto organizator odbije rezervaciju. */
+export async function sendReservationRejection(reservation: Reservation): Promise<boolean> {
+    return send(
+        reservation,
+        `Rezervacija nije prihvaćena - ${reservation.event.trip.name}`,
+        rejectionBody(reservation),
+        "Obavijest o odbijanju");
 }
