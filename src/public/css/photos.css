@@ -1,0 +1,50 @@
+/* Mjesto za sliku: uvijek 4:3, pa se stranica ne pomiče kad slika stigne */
+.photo-slot {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #dedede;
+}
+.photo-slot > i { font-size: 2.5rem; color: #b9b9b9; }
+
+.photo-slot.loading > i { visibility: hidden; }
+.photo-slot.loading::before {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  background: linear-gradient(110deg, #c9c9c9 20%, #efefef 40%, #b9cfca 60%, #c9c9c9 80%);
+  background-size: 200% 100%;
+  filter: blur(14px);
+  animation: photo-loading 1.5s linear infinite;
+}
+@keyframes photo-loading {
+  from { background-position: 200% 0; }
+  to { background-position: 0 0; }
+}
+
+.photo-slot figure { position: absolute; inset: 0; margin: 0; }
+.photo-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 0.4s, filter 0.4s;
+}
+.photo-slot.loading img { opacity: 0; filter: blur(14px); }
+.photo-slot.loading figcaption { display: none; }
+.photo-slot figcaption {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+  padding: 0 0.25rem;
+  background: rgba(0, 0, 0, 0.5);
+  font-size: 0.75rem;
+}
+.photo-slot figcaption a { color: #fff; text-decoration: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-slot.loading::before { animation: none; }
+}
