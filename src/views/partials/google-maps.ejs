@@ -1,7 +1,20 @@
 <% if (googleMapsApiKey) { %>
+  <script>
+    const googlePhotosEnabled = <%= googlePhotosEnabled %>;
+  </script>
+  <script src="/js/place-photos.js"></script>
   <script src="/js/activity-map.js"></script>
+  <script src="/js/trip-map.js"></script>
+  <script>
+    function initMaps() {
+      initActivityMap();
+      initTripMap();
+      initEventPhotos();
+    }
+  </script>
   <script
-    src="https://maps.googleapis.com/maps/api/js?key=<%= googleMapsApiKey %>&v=weekly&language=hr&loading=async&callback=initActivityMap"
+    src="https://maps.googleapis.com/maps/api/js?key=<%= googleMapsApiKey %>&v=weekly&language=hr&loading=async&callback=initMaps"
     async
+    onerror="document.querySelectorAll('.photo-slot').forEach(slot => slot.classList.remove('loading'))"
   ></script>
 <% } %>

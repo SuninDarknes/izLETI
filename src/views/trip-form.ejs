@@ -71,18 +71,53 @@
 
                 <fieldset class="border rounded p-3 mb-3">
                   <legend class="float-none w-auto px-2 fs-6 mb-0">Mjesto okupljanja</legend>
-                  <div class="row g-3">
-                    <div class="col-12 col-md-6">
-                      <label for="meetingPointLatitude" class="form-label">Geografska širina</label>
-                      <input type="number" class="form-control" id="meetingPointLatitude" name="meetingPointLatitude"
-                        min="-90" max="90" step="any" value="<%= values.meetingPointLatitude ?? '' %>" required />
+                  <% if (googleMapsApiKey) { %>
+                    <div class="input-group mb-2">
+                      <input
+                        type="text"
+                        class="form-control"
+                        id="map-search"
+                        aria-label="Traži mjesto okupljanja"
+                        placeholder="Potražite adresu ili mjesto, ili kliknite na kartu"
+                      />
+                      <button type="button" class="btn btn-outline-secondary" id="map-search-button">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <span class="visually-hidden">Traži</span>
+                      </button>
                     </div>
-                    <div class="col-12 col-md-6">
-                      <label for="meetingPointLongitude" class="form-label">Geografska dužina</label>
-                      <input type="number" class="form-control" id="meetingPointLongitude" name="meetingPointLongitude"
-                        min="-180" max="180" step="any" value="<%= values.meetingPointLongitude ?? '' %>" required />
+                    <div id="map-search-error" class="small text-danger mb-2 d-none">
+                      Lokacija nije pronađena. Pokušajte drugačije ili kliknite na kartu.
                     </div>
-                  </div>
+                    <div
+                      id="location-map"
+                      class="rounded border"
+                      style="height: 360px"
+                      data-editable="true"
+                      data-lat="<%= values.meetingPointLatitude ?? '' %>"
+                      data-lng="<%= values.meetingPointLongitude ?? '' %>"
+                      data-map-id="<%= googleMapsMapId %>"
+                    ></div>
+                    <div class="form-text">Kliknite na kartu ili povucite oznaku na mjesto okupljanja.</div>
+                    <div id="map-error" class="small text-danger d-none">Odaberite mjesto okupljanja na karti.</div>
+                    <%# Adresa je samo za prikaz, u bazu idu koordinate %>
+                    <input type="text" class="form-control-plaintext" id="locationName" aria-label="Odabrano mjesto" readonly />
+                    <input type="hidden" id="latitude" name="meetingPointLatitude" value="<%= values.meetingPointLatitude ?? '' %>" />
+                    <input type="hidden" id="longitude" name="meetingPointLongitude" value="<%= values.meetingPointLongitude ?? '' %>" />
+                  <% } else { %>
+                    <%# Bez ključa (npr. lokalni razvoj) koordinate se upisuju ručno %>
+                    <div class="row g-3">
+                      <div class="col-12 col-md-6">
+                        <label for="meetingPointLatitude" class="form-label">Geografska širina</label>
+                        <input type="number" class="form-control" id="meetingPointLatitude" name="meetingPointLatitude"
+                          min="-90" max="90" step="any" value="<%= values.meetingPointLatitude ?? '' %>" required />
+                      </div>
+                      <div class="col-12 col-md-6">
+                        <label for="meetingPointLongitude" class="form-label">Geografska dužina</label>
+                        <input type="number" class="form-control" id="meetingPointLongitude" name="meetingPointLongitude"
+                          min="-180" max="180" step="any" value="<%= values.meetingPointLongitude ?? '' %>" required />
+                      </div>
+                    </div>
+                  <% } %>
                 </fieldset>
 
                 <!-- Oznake: pretraživanje po imenu, odabrane se prikazuju kao značke -->
@@ -426,5 +461,6 @@
         activitySearch.addEventListener("input", () => activitySearch.setCustomValidity(""));
       })();
     </script>
+    <%- include("./partials/google-maps.ejs") %>
   </body>
 </html>

@@ -12,6 +12,7 @@
       href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
       rel="stylesheet"
     />
+    <link href="/css/photos.css" rel="stylesheet" />
     <style>
       .bg-light-purple {
         background-color: #8f81ca;
@@ -103,7 +104,7 @@
                       Lokacija nije pronađena. Pokušajte drugačije ili kliknite na kartu.
                     </div>
                     <div
-                      id="activity-map"
+                      id="location-map"
                       class="rounded border"
                       style="height: 360px"
                       data-editable="true"
@@ -113,6 +114,14 @@
                     ></div>
                     <div class="form-text">Kliknite na kartu ili povucite oznaku na točno mjesto aktivnosti.</div>
                     <div id="map-error" class="small text-danger d-none">Odaberite lokaciju na karti.</div>
+                    <div id="activity-photos" class="row g-2 mt-1">
+                      <% for (let i = 0; i < 3; i++) { %>
+                        <div class="col-4">
+                          <div class="photo-slot rounded"><i class="bi bi-image"></i></div>
+                        </div>
+                      <% } %>
+                    </div>
+                    <div id="activity-photos-message" class="form-text invisible">Za ovu lokaciju nema slika.</div>
                     <input type="hidden" id="latitude" name="latitude" value="<%= activity?.latitude ?? '' %>" />
                     <input type="hidden" id="longitude" name="longitude" value="<%= activity?.longitude ?? '' %>" />
                   <% } else { %>
