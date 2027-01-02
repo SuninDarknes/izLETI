@@ -1,4 +1,8 @@
 async function findPhotos(locationName, lat, lng) {
+    if (!googlePhotosEnabled) {
+        return [];
+    }
+
     const { Place } = await google.maps.importLibrary("places");
     const area = { center: { lat, lng }, radius: 200 };
 
@@ -97,5 +101,5 @@ async function showActivityPhotos(locationName, lat, lng) {
     }
 
     slots.forEach((slot, i) => fillPhotoSlot(slot, photos[i], locationName));
-    message?.classList.toggle("invisible", photos.length > 0);
+    message?.classList.toggle("invisible", photos.length > 0 || !googlePhotosEnabled);
 }
