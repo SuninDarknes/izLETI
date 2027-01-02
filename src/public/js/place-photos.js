@@ -103,3 +103,26 @@ async function showActivityPhotos(locationName, lat, lng) {
     slots.forEach((slot, i) => fillPhotoSlot(slot, photos[i], locationName));
     message?.classList.toggle("invisible", photos.length > 0 || !googlePhotosEnabled);
 }
+
+async function showEventPhoto(slot) {
+    const { name, locationName, lat, lng } = slot.dataset;
+
+    let photos = [];
+    try {
+        photos = await findPhotos(locationName, Number(lat), Number(lng));
+    } catch (error) {
+        console.error("Slika događaja nije dohvaćena:", error);
+    }
+    fillPhotoSlot(slot, photos[0], name);
+}
+
+function initEventPhotos() {
+    // slike se dohvaćaju tek kad kartica dođe na ekran, da se ne troši API
+    const observer = new IntersectionObserver(entries => {
+        entries.filter(entry => entry.isIntersecting).forEach(entry => {
+            observer.unobserve(entry.target);
+            showEventPhoto(entry.target);
+        });
+    });
+    document.querySelectorAll(".event-photo").forEach(slot => observer.observe(slot));
+}
