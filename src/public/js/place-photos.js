@@ -1,6 +1,3 @@
-// Slike lokacija s Google Places API-ja. Ne spremaju se u bazu (Google to ne
-// dopušta), nego se dohvaćaju svaki put prema nazivu lokacije i koordinatama.
-
 async function findPhotos(locationName, lat, lng) {
     const { Place } = await google.maps.importLibrary("places");
     const area = { center: { lat, lng }, radius: 200 };
@@ -33,8 +30,6 @@ async function findPhotos(locationName, lat, lng) {
     return places.find(place => place.photos?.length > 0)?.photos ?? [];
 }
 
-// Stavi sliku u .photo-slot. Dok se učitava, slot ima klasu "loading".
-// Bez slike (ili ako se ne učita) u slotu ostaje ikona.
 function fillPhotoSlot(slot, photo, alt) {
     slot.querySelector("figure")?.remove();
     slot.classList.toggle("loading", Boolean(photo));
@@ -74,13 +69,12 @@ function fillPhotoSlot(slot, photo, alt) {
     img.src = photo.getURI({ maxWidth: 800 });
 }
 
-// Popuni #activity-photos na formi i na stranici aktivnosti
 let lastPhotoRequest = 0;
 
 async function showActivityPhotos(locationName, lat, lng) {
     const slots = document.querySelectorAll("#activity-photos .photo-slot");
     if (slots.length === 0) {
-        return; // forma za izlet nema slike
+        return;
     }
     const message = document.getElementById("activity-photos-message");
     const request = ++lastPhotoRequest;
@@ -98,7 +92,6 @@ async function showActivityPhotos(locationName, lat, lng) {
         console.error("Slike lokacije nisu dohvaćene:", error);
     }
 
-    // u međuvremenu je odabrana druga lokacija
     if (request !== lastPhotoRequest) {
         return;
     }

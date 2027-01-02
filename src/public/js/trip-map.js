@@ -1,5 +1,3 @@
-// Karta izleta: mjesto okupljanja i aktivnosti spojene redom kojim se obilaze.
-
 async function initTripMap() {
     const mapElement = document.getElementById("trip-map");
     if (!mapElement) {
@@ -10,7 +8,6 @@ async function initTripMap() {
     const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
     const { LatLngBounds } = await google.maps.importLibrary("core");
 
-    // prva točka je mjesto okupljanja, ostale su aktivnosti
     const points = JSON.parse(mapElement.dataset.points);
     const photos = points.map(() => []);
 
@@ -75,7 +72,6 @@ async function initTripMap() {
         map.fitBounds(bounds, 50);
     }
 
-    // Slike aktivnosti: na karticu, u oblačić na karti i u galeriju
     await Promise.all(points.map(async (point, i) => {
         if (i === 0) {
             return;
@@ -88,7 +84,6 @@ async function initTripMap() {
         fillPhotoSlot(document.getElementById(`activity-photo-${point.id}`), photos[i][0], point.name);
     }));
 
-    // Galerija ima 4 mjesta: prvo po jedna slika svake aktivnosti, pa druga...
     const gallery = [];
     for (let n = 0; n < 4; n++) {
         photos.forEach((list, i) => {

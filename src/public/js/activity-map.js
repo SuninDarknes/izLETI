@@ -1,8 +1,3 @@
-// Karta za odabir i prikaz jedne lokacije (Google Maps JavaScript API).
-// Na formi za aktivnost i izlet (data-editable="true") klik na kartu, povlačenje
-// oznake ili pretraga upisuju koordinate u skrivena polja i naziv lokacije.
-// Na stranici aktivnosti karta samo prikazuje oznaku.
-
 const ZAGREB = { lat: 45.815, lng: 15.9819 };
 
 async function initActivityMap() {
@@ -52,7 +47,6 @@ async function initActivityMap() {
     const { Place } = await google.maps.importLibrary("places");
     let lastPick = 0;
 
-    // Naziv se svaki put mijenja na novu lokaciju; baza prima najviše 150 znakova
     function setLocation(position, name) {
         const { lat, lng } = new LatLng(position).toJSON();
 
@@ -64,7 +58,6 @@ async function initActivityMap() {
         document.getElementById("map-error").classList.add("d-none");
     }
 
-    // Klik na kartu, klik na mjesto označeno na karti ili povlačenje oznake
     async function pick(position, placeId) {
         const currentPick = ++lastPick;
         setLocation(position, "");
@@ -80,11 +73,9 @@ async function initActivityMap() {
                 name = results[0]?.formatted_address ?? "";
             }
         } catch (error) {
-            // naziv nije obavezan, korisnik ga može upisati sam
             console.error("Naziv lokacije nije dohvaćen:", error);
         }
 
-        // ako je u međuvremenu kliknuto negdje drugdje, ovaj odgovor je zastario
         if (currentPick === lastPick) {
             setLocation(position, name);
             showPhotos();
@@ -105,7 +96,6 @@ async function initActivityMap() {
     marker.addListener("dragend", () => pick(marker.position));
     locationNameInput.addEventListener("change", showPhotos);
 
-    // Pretraga: prvo mjesto po nazivu (npr. muzej), a ako ga nema onda adresa
     const searchInput = document.getElementById("map-search");
     const searchButton = document.getElementById("map-search-button");
     const searchError = document.getElementById("map-search-error");
@@ -153,14 +143,12 @@ async function initActivityMap() {
 
     searchButton.addEventListener("click", search);
     searchInput.addEventListener("keydown", event => {
-        // Enter u tražilici ne smije poslati cijelu formu
         if (event.key === "Enter") {
             event.preventDefault();
             search();
         }
     });
 
-    // Skrivena polja preglednik ne provjerava pa to radimo sami
     mapElement.closest("form").addEventListener("submit", event => {
         // gumb Izbriši ima formnovalidate, njega ne blokiramo
         if (event.submitter?.formNoValidate) {
