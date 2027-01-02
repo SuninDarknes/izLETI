@@ -65,9 +65,14 @@
           <div class="col-7">
             <select id="datum" name="eventId" class="form-select" required>
               <option value="">Odaberite termin</option>
-              <% eventOptions.forEach(eventOption => { %>
-                <option value="<%= eventOption.id %>" data-capacity="<%= eventOption.capacity %>" data-guides="<%= JSON.stringify(eventOption.guides) %>" <%= eventOption.capacity === 0 ? "disabled" : "" %>>
-                  <%= new Date(eventOption.startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %>
+                <% const stateLabels = { scheduled: "Zakazan", full: "Popunjen", hidden: "Skriven", cancelled: "Otkazan", completed: "Održan" };
+                 eventOptions.forEach(eventOption => {
+                   const isPast = new Date(eventOption.startDateTime) < new Date();
+                   const reservable = eventOption.state === "scheduled" && !isPast;
+                   const closed = ["cancelled", "completed"].includes(eventOption.state);
+                   const stateLabel = eventOption.state === "scheduled" && isPast ? "Prošao, neoznačen" : stateLabels[eventOption.state]; %>
+                <option value="<%= eventOption.id %>" data-capacity="<%= eventOption.capacity %>" data-guides="<%= JSON.stringify(eventOption.guides) %>" data-reservable="<%= reservable %>" data-closed="<%= closed %>" data-state-label="<%= stateLabel %>" <%= eventOption.capacity === 0 && !showAll ? "disabled" : "" %>>
+                  <%= new Date(eventOption.startDateTime).toLocaleString("hr-HR", { dateStyle: "medium", timeStyle: "short" }) %><%= showAll ? ` – ${stateLabel}` : "" %>
                 </option>
               <% }); %>
               <% if (eventOptions.length === 0) { %>
@@ -77,6 +82,9 @@
           </div>
           <% if (isOrganizer) { %>
             <div class="col-12 mt-2 d-flex flex-wrap gap-2">
+              <a class="btn btn-outline-dark btn-sm" href="/trips/<%= trip.id %><%= showAll ? '' : '?all=1' %>">
+                <%= showAll ? "Prikaži samo dostupne termine" : "Prikaži sve termine" %>
+              </a>
               <a id="event-reservations-link" class="btn btn-outline-dark btn-sm disabled" href="#">
                 Rezervacije ovog termina
               </a>
@@ -162,11 +170,11 @@
     <% if (isOrganizer) { %>
       <form id="event-complete-form" method="post" class="d-none"
             onsubmit="return confirm('Označiti ovaj termin održanim? Potvrđene rezervacije postaju završene, nepotvrđene se odbijaju.');">
-        <input type="hidden" name="returnTo" value="/trips/<%= trip.id %>">
+        <input type="hidden" name="returnTo" value="/trips/<%= trip.id %><%= showAll ? '?all=1' : '' %>">
       </form>
       <form id="event-cancel-form" method="post" class="d-none"
             onsubmit="return confirm('Otkazati ovaj termin? Sve njegove aktivne rezervacije bit će otkazane.');">
-        <input type="hidden" name="returnTo" value="/trips/<%= trip.id %>">
+        <input type="hidden" name="returnTo" value="/trips/<%= trip.id %><%= showAll ? '?all=1' : '' %>">      
       </form>
     <% } %>
 
@@ -214,8 +222,13 @@
       const requestId = ++activeAddonRequest;
       const eventId = dateSelect.value;
       const selectedOption = dateSelect.selectedOptions[0];
-      const capacity = Number(selectedOption?.dataset.capacity ?? 0);
-      eventCapacity.textContent = eventId ? `${capacity} mjesta` : '—';
+      // otkazani, skriveni, popunjeni i prošli termini mogu se pregledati, ali ne i rezervirati
+      const reservable = selectedOption?.dataset.reservable === 'true';
+      const closed = selectedOption?.dataset.closed === 'true';
+      const capacity = reservable ? Number(selectedOption.dataset.capacity) : 0;
+      if (!eventId) eventCapacity.textContent = '—';
+      else if (reservable) eventCapacity.textContent = `${capacity} mjesta`;
+      else eventCapacity.textContent = `${selectedOption.dataset.stateLabel} – rezervacija nije moguća`;
       if (reservationsLink) {
         reservationsLink.href = eventId ? `/events/${eventId}/reservations` : '#';
         reservationsLink.classList.toggle('disabled', !eventId);
@@ -223,8 +236,8 @@
       if (completeForm) {
         completeForm.action = eventId ? `/events/${eventId}/complete` : '';
         cancelForm.action = eventId ? `/events/${eventId}/cancel` : '';
-        completeBtn.disabled = !eventId;
-        cancelBtn.disabled = !eventId;
+        completeBtn.disabled = !eventId || closed;
+        cancelBtn.disabled = !eventId || closed;
       }
       numPeople.disabled = !eventId || capacity === 0;
       numPeople.max = String(capacity);

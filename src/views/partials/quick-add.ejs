@@ -1,0 +1,11 @@
+<%# Malo polje za dodavanje nove stavke unutar forme. Parametri: url (kamo se šalje) i label. %>
+<div class="mt-2" data-quick-add="<%= url %>">
+  <div class="input-group input-group-sm">
+    <input type="text" class="form-control" maxlength="50" autocomplete="off"
+      placeholder="<%= label %>" aria-label="<%= label %>" />
+    <button type="button" class="btn btn-outline-dark">
+      <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Dodaj
+    </button>
+  </div>
+  <div class="small text-danger mt-1" role="alert" data-quick-add-error hidden></div>
+</div>

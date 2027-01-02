@@ -44,7 +44,7 @@ function setupSearchDropdown(input, menu, isSelected, onSelect) {
       options.find(option => !option.hidden)?.click();
     }
   });
-  options.forEach(option => {
+    function bindOption(option) {
     option.addEventListener("click", () => {
       const keepInput = onSelect(option) === true;
       if (keepInput) {
@@ -55,10 +55,18 @@ function setupSearchDropdown(input, menu, isSelected, onSelect) {
         update();
       }
     });
-  });
+  }
+  options.forEach(bindOption);
+
+  // Dodaje novu opciju u izbornik nakon učitavanja stranice (npr. novu oznaku).
+  function addOption(option) {
+    bindOption(option);
+    options.push(option);
+    menu.insertBefore(option, emptyMessage);
+  };
   document.addEventListener("click", event => {
     if (!menu.parentElement.contains(event.target)) close();
   });
 
-  return { update };
+  return { update, addOption };
 }

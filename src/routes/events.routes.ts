@@ -147,6 +147,8 @@ router.get("/", async (req: Request, res: Response) => {
             : Promise.resolve(false),
     ]);
 
+        // ?all=1 prikazuje događaje u svim stanjima (i prošle), ali samo organizatoru
+    const showAll = isOrganizer && queryString(q.all) === "1";
     const from = parseFilterDate(values.from);
     const to = parseFilterDate(values.to, true);
     const priceFrom = parseOptionalMoney(values.priceFrom);
@@ -203,7 +205,7 @@ router.get("/", async (req: Request, res: Response) => {
     }
 
     const pageSize = 12;
-    let list: (Awaited<ReturnType<typeof events.getEvent>> & { eventDates: Date[] })[] = [];
+    let list: (Awaited<ReturnType<typeof events.getEvent>> & { eventDates: Date[]; eventStates: EventState[] })[] = [];
     let hasNext = false;
 
     if (!error) {
@@ -221,21 +223,25 @@ router.get("/", async (req: Request, res: Response) => {
             priceFrom,
             priceTo,
             tagIds: ids,
-            states: [EventState.Scheduled],
+            states: showAll ? undefined : [EventState.Scheduled],
         }, page, pageSize, sortOptions[values.sort], true);
         hasNext = matched.length > pageSize;
         list = await Promise.all(matched.slice(0, pageSize).map(async item => ({
             ...await events.getEvent(item.eventIds[0]),
             eventDates: item.eventDates,
+            eventStates: item.eventStates,
         })));
     }
 
-    const urlForPage = (target: number) => {
+    const urlForPage = (target: number, all = showAll) => {
         const params = new URLSearchParams();
         for (const key of ["q", "location", "meetingPoint", "categoryId", "guideId", "durationFrom", "durationTo", "from", "to", "people", "priceFrom", "priceTo", "sort"] as const) {
             if (values[key]) params.set(key, values[key]);
         }
         ids.forEach(id => params.append("tagIds", String(id)));
+        if (all) {
+            params.set("all", "1");
+        }
         params.set("page", String(target));
         return "/events?" + params.toString();
     };
@@ -248,6 +254,8 @@ router.get("/", async (req: Request, res: Response) => {
         guides,
         meetingPoints,
         isOrganizer,
+        showAll,
+        toggleAllUrl: urlForPage(1, !showAll),
         error,
         page,
         hasPrevious: page > 1,
@@ -439,6 +447,7 @@ router.get("/:id/reserve", (req: Request, res: Response) => {
 async function handleEventState(req: Request, res: Response, action: "cancel" | "complete") {
     const id = Number(req.params.id);
     const returnTo = typeof req.body.returnTo === "string" ? req.body.returnTo : "/events";
+    const separator = returnTo.includes("?") ? "&" : "?";
     if (!Number.isSafeInteger(id) || id <= 0) {
         res.sendStatus(400);
         return;
@@ -454,7 +463,7 @@ async function handleEventState(req: Request, res: Response, action: "cancel" | 
             notice = `Termin je označen održanim. Završenih rezervacija: ${completed}, odbijenih: ${rejected}.`;
         }
 
-        res.redirect(`${returnTo}?notice=${encodeURIComponent(notice)}`);
+        res.redirect(`${returnTo}${separator}notice=${encodeURIComponent(notice)}`);
     } catch (error) {
         if (error instanceof NotFoundError) {
             res.sendStatus(404);
@@ -462,12 +471,12 @@ async function handleEventState(req: Request, res: Response, action: "cancel" | 
         }
 
         if (error instanceof StateError) {
-            res.redirect(`${returnTo}?notice=${encodeURIComponent("Termin je već otkazan ili završen.")}`);
+            res.redirect(`${returnTo}${separator}notice=${encodeURIComponent("Termin je već otkazan ili završen.")}`);
             return;
         }
 
         console.error("Could not change event state:", error);
-        res.redirect(`${returnTo}?notice=${encodeURIComponent("Stanje termina nije promijenjeno.")}`);
+        res.redirect(`${returnTo}${separator}notice=${encodeURIComponent("Stanje termina nije promijenjeno.")}`);
     }
 }
 

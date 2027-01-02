@@ -73,7 +73,7 @@
 
                 <div class="mb-3">
                   <label for="categoryId" class="form-label">Kategorija</label>
-                  <select class="form-select" id="categoryId" name="categoryId" required>
+                  <select class="form-select" id="categoryId" name="categoryId" data-category-select required>
                     <option value="">Odaberite kategoriju</option>
                     <% categories.forEach(category => { %>
                       <option
@@ -82,6 +82,7 @@
                       ><%= category.name %></option>
                     <% }); %>
                   </select>
+                <%- include("./partials/quick-add.ejs", { url: "/activities/categories", label: "Nova kategorija" }) %>
                 </div>
 
                 <div class="mb-3">
@@ -189,6 +190,7 @@
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/quick-add.js"></script>
     <%- include("./partials/google-maps.ejs") %>
   </body>
 </html>

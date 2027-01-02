@@ -88,7 +88,6 @@
                 <!-- Oznake: pretraživanje po imenu, odabrane se prikazuju kao značke -->
                 <div>
                   <label for="tagSearch" class="form-label">Oznake</label>
-                  <% if (tags.length > 0) { %>
                     <div class="position-relative">
                       <input
                         type="search"
@@ -128,9 +127,7 @@
                       <% }); %>
                       <span class="text-body-secondary small" id="tagSelectionEmpty">Nije odabrana nijedna oznaka.</span>
                     </div>
-                  <% } else { %>
-                    <p class="text-body-secondary small mb-0">Trenutno nema oznaka.</p>
-                  <% } %>
+                  <%- include("./partials/quick-add.ejs", { url: "/trips/tags", label: "Nova oznaka" }) %>
                 </div>
               </div>
             </div>
@@ -242,12 +239,13 @@
             </div>
             <div class="col-12 col-md-5">
               <label class="form-label small mb-1">Kategorija</label>
-              <select class="form-select form-select-sm" data-field="categoryId" required>
+              <select class="form-select form-select-sm" data-field="categoryId" data-category-select required>
                 <option value="">Odaberite kategoriju</option>
                 <% categories.forEach(c => { %>
                   <option value="<%= c.id %>"><%= c.name %></option>
                 <% }); %>
               </select>
+              <%- include("./partials/quick-add.ejs", { url: "/activities/categories", label: "Nova kategorija" }) %>
             </div>
             <div class="col-12">
               <label class="form-label small mb-1">Opis</label>
@@ -279,6 +277,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/search-dropdown.js"></script>
+    <script src="/js/quick-add.js"></script>
     <script>
       (() => {
         // ===================== Aktivnosti =====================
@@ -380,32 +379,52 @@
           }
         }
 
-        setupSearchDropdown(
+        const tagDropdown = setupSearchDropdown(
           tagSearch,
           document.getElementById("tagSuggestions"),
           option => tagIsSelected(option.dataset.tagId),
-          option => {
-            const id = option.dataset.tagId;
-            if (tagIsSelected(id)) return;
-            const selected = document.createElement("span");
-            selected.className = "badge text-bg-light border text-dark d-inline-flex align-items-center gap-2 fs-6";
-            selected.dataset.selectedTag = id;
-            const label = document.createElement("span");
-            label.textContent = option.dataset.tagName;
-            const remove = document.createElement("button");
-            remove.type = "button";
-            remove.className = "btn-close";
-            remove.setAttribute("aria-label", `Ukloni oznaku ${option.dataset.tagName}`);
-            remove.dataset.removeTag = id;
-            const input = document.createElement("input");
-            input.type = "hidden";
-            input.name = "tagIds";
-            input.value = id;
-            selected.append(label, remove, input);
-            selectedTags.append(selected);
-            updateTagSelectionEmpty();
-          }
+          selectTag
         );
+
+        function selectTag(option) {
+          const id = option.dataset.tagId;
+          if (tagIsSelected(id)) return;
+          const selected = document.createElement("span");
+          selected.className = "badge text-bg-light border text-dark d-inline-flex align-items-center gap-2 fs-6";
+          selected.dataset.selectedTag = id;
+          const label = document.createElement("span");
+          label.textContent = option.dataset.tagName;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "btn-close";
+          remove.setAttribute("aria-label", `Ukloni oznaku ${option.dataset.tagName}`);
+          remove.dataset.removeTag = id;
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = "tagIds";
+          input.value = id;
+          selected.append(label, remove, input);
+          selectedTags.append(selected);
+          updateTagSelectionEmpty();
+        }
+
+        // Nova oznaka: dodaj je u izbornik (ako je već nema) i odmah odaberi.
+        document.querySelector('[data-quick-add="/trips/tags"]').addEventListener("quick-add:created", event => {
+          const { id, name } = event.detail;
+          let option = document.querySelector(`#tagSuggestions [data-tag-id="${id}"]`);
+          if (!option) {
+            option = document.createElement("button");
+            option.type = "button";
+            option.className = "dropdown-item";
+            option.setAttribute("role", "option");
+            option.dataset.searchLabel = name;
+            option.dataset.tagId = id;
+            option.dataset.tagName = name;
+            option.textContent = name;
+            tagDropdown.addOption(option);
+          }
+          selectTag(option);
+        });
 
         selectedTags?.addEventListener("click", event => {
           const remove = event.target.closest("[data-remove-tag]");

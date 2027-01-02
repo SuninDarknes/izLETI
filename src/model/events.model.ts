@@ -80,10 +80,13 @@ export type MeetingPointOption = {
 export type TripEvents = {
     tripId : number,
     eventIds : number[],
-    eventDates : Date[]
+    eventDates : Date[],
+    eventStates : EventState[]
 }
+
 export type TripEventOption = {
     id : number,
+    state : EventState,
     startDateTime : Date,
     capacity : number,
     guides : { eventGuideId : number, name : string }[]
@@ -280,8 +283,9 @@ class Events {
     /**
      * Gets future scheduled events for a trip with their remaining capacity.
      * @throws {NotFoundError} If the trip is not found.
+     * @param includeAll - If true, returns events in every state, including past ones (organizer view).
     */
-    async getUpcomingTripEvents(tripId : number) : Promise<TripEventOption[]> {
+    async getUpcomingTripEvents(tripId : number, includeAll : boolean = false) : Promise<TripEventOption[]> {
         if (!(await trips.exists(tripId))) {
             throw new NotFoundError("Trip", tripId);
         }
@@ -289,6 +293,7 @@ class Events {
         const response = await pool.query<TripEventOption>(`
             SELECT
                 e.id,
+                LOWER(es.name) AS state,
                 e.startDateTime AS "startDateTime",
                 GREATEST(
                     e.capacity - COALESCE(
@@ -323,11 +328,13 @@ class Events {
             LEFT JOIN reservations r ON r.eventId = e.id
             LEFT JOIN reservationStates rs ON rs.id = r.stateId
             WHERE e.tripId = $1
-            AND LOWER(es.name) = LOWER($2)
-            AND e.startDateTime >= CURRENT_TIMESTAMP
-            GROUP BY e.id
+            AND ($3::boolean OR (
+                LOWER(es.name) = LOWER($2)
+                AND e.startDateTime >= CURRENT_TIMESTAMP
+            ))
+            GROUP BY e.id, es.name
             ORDER BY e.startDateTime, e.id;
-        `, [tripId, EventState.Scheduled]);
+        `, [tripId, EventState.Scheduled, includeAll]);
 
         return response.rows;
     }
@@ -497,7 +504,9 @@ class Events {
                 SELECT
                 t.id AS "tripId",
                 array_agg(e.id ORDER BY e.startDateTime, e.id) AS "eventIds",
-                array_agg(e.startDateTime ORDER BY e.startDateTime, e.id) AS "eventDates"
+                array_agg(e.startDateTime ORDER BY e.startDateTime, e.id) AS "eventDates",
+                array_agg(e.startDateTime ORDER BY e.startDateTime, e.id) AS "eventDates",
+                array_agg(LOWER(s.name) ORDER BY e.startDateTime, e.id) AS "eventStates"
                 FROM events e
                 JOIN trips t ON t.id = e.tripId
                 JOIN eventStates s ON s.id = e.stateId

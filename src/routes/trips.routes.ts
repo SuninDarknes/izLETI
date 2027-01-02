@@ -141,6 +141,31 @@ router.post("/add", requireOrganizer, async (req: Request, res: Response) => {
     }
 });
 
+// nova oznaka iz forme za izlet (poziva je public/js/quick-add.js)
+router.post("/tags", requireOrganizer, async (req: Request, res: Response) => {
+    const name = str(req.body?.name);
+    if (!name || name.length > 50) {
+        res.status(400).json({ error: "Naziv oznake mora imati od 1 do 50 znakova." });
+        return;
+    }
+
+    try {
+        // ako oznaka već postoji, vrati postojeću umjesto duplikata
+        const existing = (await trips.getTags())
+            .find(tag => tag.name.toLowerCase() === name.toLowerCase());
+        if (existing) {
+            res.json({ id: existing.id, name: existing.name });
+            return;
+        }
+
+        const id = await trips.createTag({ name });
+        res.status(201).json({ id, name });
+    } catch (error) {
+        console.error("Could not create tag:", error);
+        res.status(500).json({ error: "Oznaka nije spremljena. Pokušajte ponovno." });
+    }
+});
+
 // ===================== POPIS IZLETA =====================
 
 router.get("/", async (req: Request, res: Response) => {
@@ -183,7 +208,7 @@ router.get("/:id/events/:eventId/addons", async (req: Request, res: Response) =>
     }
 
     try {
-        const eventOptions = await events.getUpcomingTripEvents(tripId);
+        const eventOptions = await events.getUpcomingTripEvents(tripId, res.locals.isOrganizer === true);
         if (!eventOptions.some(option => option.id === eventId)) {
             res.sendStatus(404);
             return;
@@ -285,16 +310,19 @@ router.get("/:id", async (req: Request, res: Response) => {
         return;
     }
 
+        // ?all=1 prikazuje sve termine, ali samo organizatoru.
+    const showAll = res.locals.isOrganizer === true && req.query.all === "1";
+
     try {
         const [trip, eventOptions] = await Promise.all([
             trips.getTrip(id),
-            events.getUpcomingTripEvents(id),
+            events.getUpcomingTripEvents(id, showAll),
         ]);
         const reservationStatus = typeof req.query.reservation === "string"
             ? req.query.reservation
             : undefined;
         const reservationId = typeof req.query.id === "string" ? req.query.id : undefined;
-        res.render("trip", { trip, eventOptions, reservationStatus, reservationId });
+                res.render("trip", { trip, eventOptions, reservationStatus, reservationId, showAll });
     } catch (error) {
         if (error instanceof NotFoundError) {
             res.sendStatus(404);

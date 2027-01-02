@@ -76,6 +76,31 @@ router.get("/", async (req: Request, res: Response) => {
     }
 });
 
+// nova kategorija iz forme za aktivnost ili izlet (poziva je public/js/quick-add.js)
+router.post("/categories", requireOrganizer, async (req: Request, res: Response) => {
+    const name = text(req.body?.name);
+    if (!name || name.length > 50) {
+        res.status(400).json({ error: "Naziv kategorije mora imati od 1 do 50 znakova." });
+        return;
+    }
+
+    try {
+        // ako kategorija već postoji, vrati postojeću umjesto duplikata
+        const existing = (await activities.getCategories())
+            .find(category => category.name.toLowerCase() === name.toLowerCase());
+        if (existing) {
+            res.json({ id: existing.id, name: existing.name });
+            return;
+        }
+
+        const id = await activities.createCategory({ name });
+        res.status(201).json({ id, name });
+    } catch (error) {
+        console.error("Could not create category:", error);
+        res.status(500).json({ error: "Kategorija nije spremljena. Pokušajte ponovno." });
+    }
+});
+
 router.get("/add", requireOrganizer, async (req: Request, res: Response) => {
     res.render("activity-form", {
         activity: null,
